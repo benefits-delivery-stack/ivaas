@@ -2,17 +2,13 @@
 
 import logging
 
-import pybreaker
 from ivaas_core import (
     IncomeSourceError,
-    SourceIncome,
     SourceStatus,
-    SourceUnavailable,
     VerificationContext,
     VerificationRequest,
 )
 
-from adapter_engine.policies import InitializedAdapter
 from adapter_engine.registry import AdapterRegistry, registry
 from income_verification.request_context import LogField
 from income_verification.schemas import SourceResult
@@ -44,7 +40,9 @@ class AdapterEngine:
             },
         )
         try:
-            income = _verify_with_policies(name, initialized_adapter, request, context)
+            income = initialized_adapter.resilience.call(
+                initialized_adapter.adapter.verify, request, context
+            )
         except IncomeSourceError as error:
             # No data is an ordinary answer; every other status failed the request.
             logger.log(
@@ -81,51 +79,6 @@ class AdapterEngine:
                 raw_income=income.raw_income,
             )
         ]
-
-
-def _verify_with_policies(
-    name: str,
-    initialized_adapter: InitializedAdapter,
-    request: VerificationRequest,
-    context: VerificationContext,
-) -> SourceIncome:
-    """Call the adapter, retrying as configured; an open circuit breaker is SourceUnavailable."""
-    try:
-        if initialized_adapter.retrying is not None:
-            return initialized_adapter.retrying(
-                _attempt_verification_request, initialized_adapter, request, context
-            )
-        return _attempt_verification_request(initialized_adapter, request, context)
-    except pybreaker.CircuitBreakerError as error:
-        # On the call that trips the breaker, pybreaker raises its own error with the
-        # adapter's exception as __context__; a call rejected while already open has none.
-        cause = error.__context__
-        if cause is not None:
-            # TODO: use static string with structured keys for dynamic context
-            logger.warning(
-                "income source adapter %r circuit breaker opened by %s: %s",
-                name,
-                type(cause).__name__,
-                cause,
-            )
-        raise SourceUnavailable(
-            f"income source adapter {name!r} circuit breaker is open"
-        ) from cause
-
-
-def _attempt_verification_request(
-    initialized_adapter: InitializedAdapter,
-    request: VerificationRequest,
-    context: VerificationContext,
-) -> SourceIncome:
-    """Make one call via the adapter, through its circuit breaker as configured."""
-    if initialized_adapter.circuit_breaker is not None:
-        # PyBreaker holds a lock for the whole call, so one call per breaker at a time.
-        # Revisit if calling view becomes async.
-        return initialized_adapter.circuit_breaker.call(
-            initialized_adapter.adapter.verify, request, context
-        )
-    return initialized_adapter.adapter.verify(request, context)
 
 
 engine = AdapterEngine(registry)

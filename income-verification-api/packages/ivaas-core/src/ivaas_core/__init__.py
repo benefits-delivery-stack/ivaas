@@ -1,4 +1,4 @@
-"""Contract between the ivaas platform and income datasource adapters.
+"""Shared contracts and integration support for the ivaas platform and its adapters.
 
 Everything the application and adapters share lives here, and nothing else.
 """

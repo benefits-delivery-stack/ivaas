@@ -6,6 +6,7 @@ Settings declare adapters under `INCOME_SOURCE_ADAPTERS`; the module-level
 
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 from importlib import metadata
 from types import MappingProxyType
 from typing import Self
@@ -14,17 +15,20 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.module_loading import import_string
 from ivaas_core import IncomeSourceAdapter
-
-from adapter_engine.policies import (
-    InitializedAdapter,
-    parse_circuit_breaker_policy,
-    parse_retry_policy,
-)
+from ivaas_core.resilience import Resilience
 
 logger = logging.getLogger(__name__)
 
 # The settings name adapters are declared under
 INCOME_SOURCE_ADAPTERS = "INCOME_SOURCE_ADAPTERS"
+
+
+@dataclass(frozen=True)
+class InitializedAdapter:
+    """An enabled adapter and its configured resilience policies."""
+
+    adapter: IncomeSourceAdapter
+    resilience: Resilience
 
 
 class AdapterRegistry:
@@ -53,13 +57,10 @@ class AdapterRegistry:
                     f"Value was {enabled!r}"
                 )
 
-            for policy_name in ("retry_policy", "circuit_breaker"):
-                if policy_name not in declaration:
-                    raise ImproperlyConfigured(
-                        f"income source adapter {name!r} settings must declare {policy_name!r}"
-                    )
-            retry_policy = parse_retry_policy(name, declaration["retry_policy"])
-            circuit_breaker = parse_circuit_breaker_policy(name, declaration["circuit_breaker"])
+            try:
+                resilience = Resilience.from_declaration(name, declaration)
+            except ValueError as error:
+                raise ImproperlyConfigured(str(error)) from error
             if not enabled:
                 logger.info("income source adapter %r is disabled; skipping", name)
                 continue
@@ -119,8 +120,7 @@ class AdapterRegistry:
 
             registry_from_settings._adapters[name] = InitializedAdapter(
                 adapter=instance,
-                retrying=retry_policy.build(name) if retry_policy else None,
-                circuit_breaker=circuit_breaker.build() if circuit_breaker else None,
+                resilience=resilience,
             )
         return registry_from_settings
 

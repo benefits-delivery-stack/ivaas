@@ -449,9 +449,7 @@ dependencies = [
     { name = "ivaas-core" },
     { name = "loggingredactor" },
     { name = "psycopg", extra = ["binary"] },
-    { name = "pybreaker" },
     { name = "pyjwt", extra = ["crypto"] },
-    { name = "tenacity" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -490,9 +488,7 @@ requires-dist = [
     { name = "ivaas-core", editable = "packages/ivaas-core" },
     { name = "loggingredactor", specifier = "==0.0.7" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.4" },
-    { name = "pybreaker", specifier = ">=1.4.1" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.13.0" },
-    { name = "tenacity", specifier = ">=9.1.4" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.52.2" },
 ]
 
@@ -534,6 +530,10 @@ wheels = [
 name = "ivaas-core"
 version = "0.1.0"
 source = { editable = "packages/ivaas-core" }
+dependencies = [
+    { name = "pybreaker" },
+    { name = "tenacity" },
+]
 
 [package.dev-dependencies]
 test = [
@@ -541,6 +541,10 @@ test = [
 ]
 
 [package.metadata]
+requires-dist = [
+    { name = "pybreaker", specifier = ">=1.4.1" },
+    { name = "tenacity", specifier = ">=9.1.4" },
+]
 
 [package.metadata.requires-dev]
 test = [{ name = "pytest", specifier = ">=9.1.1" }]

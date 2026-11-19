@@ -1,9 +1,9 @@
 [project]
 name = "ivaas-core"
 version = "0.1.0"
-description = "Contract between the ivaas platform and income datasource adapters: DTOs, exceptions, ABCs, etc."
+description = "Shared contracts and integration support for the ivaas platform and its adapters."
 requires-python = ">=3.14.9"
-dependencies = []
+dependencies = ["pybreaker>=1.4.1", "tenacity>=9.1.4"]
 
 [dependency-groups]
 test = [

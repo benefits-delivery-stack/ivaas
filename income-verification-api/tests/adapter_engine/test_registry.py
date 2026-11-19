@@ -1,7 +1,6 @@
 from importlib import metadata
 from unittest.mock import MagicMock
 
-import pybreaker
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
@@ -11,12 +10,12 @@ from ivaas_core import (
     VerificationContext,
     VerificationRequest,
 )
-from tenacity import Retrying
+from ivaas_core.resilience import Resilience
 
-from adapter_engine.policies import InitializedAdapter
 from adapter_engine.registry import (
     INCOME_SOURCE_ADAPTERS,
     AdapterRegistry,
+    InitializedAdapter,
     log_adapter_summary,
     registry,
 )
@@ -24,6 +23,13 @@ from tests.adapter_engine.fixtures import StubSource
 
 STUB = "tests.adapter_engine.fixtures.StubSource"
 LOGGER = "adapter_engine.registry.logger"
+
+
+def no_resilience(name: str = "stub") -> Resilience:
+    return Resilience.from_declaration(
+        name,
+        {"retry_policy": None, "circuit_breaker": None},
+    )
 
 
 def adapter_settings_entry(**overrides: object) -> dict[str, dict[str, object]]:
@@ -53,8 +59,7 @@ class TestFromSettings:
         initialized_adapter = built.get_adapter("stub")
         assert isinstance(initialized_adapter.adapter, IncomeSourceAdapter)
         assert getattr(initialized_adapter.adapter, "greeting", None) == "hi"
-        assert initialized_adapter.retrying is None
-        assert initialized_adapter.circuit_breaker is None
+        assert isinstance(initialized_adapter.resilience, Resilience)
 
     def test_enabled_entry_registers_execution_policies(self) -> None:
         built = build_from_settings(
@@ -71,10 +76,7 @@ class TestFromSettings:
         )
 
         initialized_adapter = built.get_adapter("stub")
-        assert isinstance(initialized_adapter.retrying, Retrying)
-        assert isinstance(initialized_adapter.circuit_breaker, pybreaker.CircuitBreaker)
-        assert initialized_adapter.circuit_breaker.fail_max == 5
-        assert initialized_adapter.circuit_breaker.reset_timeout == 30
+        assert isinstance(initialized_adapter.resilience, Resilience)
 
     def test_missing_config_value_fails_fast_naming_the_key(self) -> None:
         with pytest.raises(ImproperlyConfigured, match="greeting"):
@@ -224,7 +226,7 @@ class TestProcessRegistry:
         monkeypatch.setattr(metadata, "version", lambda dist: {"stub-adapter": "1.2.3"}[dist])
 
         log_adapter_summary(
-            "stub", InitializedAdapter(StubSource(), None, None), {"tests": ["stub-adapter"]}
+            "stub", InitializedAdapter(StubSource(), no_resilience()), {"tests": ["stub-adapter"]}
         )
 
         assert mock_logger.info.call_args.args[3] == "1.2.3"
@@ -234,7 +236,7 @@ class TestProcessRegistry:
         monkeypatch.setattr(LOGGER, mock_logger)
         monkeypatch.setattr(metadata, "version", lambda dist: {"tests": "9.9.9"}[dist])
 
-        log_adapter_summary("stub", InitializedAdapter(StubSource(), None, None), {})
+        log_adapter_summary("stub", InitializedAdapter(StubSource(), no_resilience()), {})
 
         assert mock_logger.info.call_args.args[3] == "9.9.9"
 
@@ -248,7 +250,7 @@ class TestProcessRegistry:
         monkeypatch.setattr(LOGGER, mock_logger)
         monkeypatch.setattr(metadata, "version", broken)
 
-        log_adapter_summary("stub", InitializedAdapter(StubSource(), None, None), {})
+        log_adapter_summary("stub", InitializedAdapter(StubSource(), no_resilience()), {})
 
         assert mock_logger.info.call_args.args[3] == "unknown"
 
