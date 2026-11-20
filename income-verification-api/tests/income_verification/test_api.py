@@ -25,7 +25,7 @@ from ivaas_core.api import (
 )
 from ivaas_core.api.request_context import set_client_log_context, set_program_log_context
 
-from adapter_engine.registry import INCOME_SOURCE_ADAPTERS, registry
+from adapter_engine.registry import registry
 from income_verification.log_redaction import JsonLogFormatter
 from tests.income_verification.security.authentication_test_support import (
     TEST_ACCESS_TOKEN,
@@ -39,7 +39,7 @@ CORRELATION_ID = "8c3d1e90-5a27-4b6f-9e14-2f7b0c9a5d31:APP-2026-004471"
 API_ROOT = "/api"
 INCOME_VERIFICATION_PATH = f"{API_ROOT}/{settings.API_VERSION}/income-verification"
 EXAMPLE_ADAPTER_SETTINGS = {
-    "example": {
+    "example_adapter": {
         "class": "example_adapter.ExampleAdapter",
         "enabled": True,
         "retry_policy": None,
@@ -51,7 +51,7 @@ EXAMPLE_ADAPTER_SETTINGS = {
 @pytest.fixture(autouse=True)
 def example_adapter_registered() -> Iterator[None]:
     """Serve every request from the example adapter, whatever the machine's settings enable."""
-    with override_settings(**{INCOME_SOURCE_ADAPTERS: EXAMPLE_ADAPTER_SETTINGS}):
+    with override_settings(ADAPTERS=EXAMPLE_ADAPTER_SETTINGS):
         registry.refresh_from_settings()
         yield
     registry.refresh_from_settings()

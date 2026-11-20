@@ -89,7 +89,7 @@ def dpw_vmi_adapter() -> Iterator[None]:
     with (
         override_settings(
             ROOT_URLCONF="tests.webhook_adapters.dpw_vmi_adapter.urls",
-            WEBHOOK_ADAPTERS={
+            ADAPTERS={
                 "dpw_vmi_adapter": {
                     "enabled": True,
                     "config": {
@@ -699,7 +699,7 @@ def test_webhook_timestamp_window_is_configurable(
     monkeypatch.setattr("dpw_vmi_adapter.security.time.time", lambda: SIGNED_AT + 301)
     with (
         override_settings(
-            WEBHOOK_ADAPTERS={
+            ADAPTERS={
                 "dpw_vmi_adapter": {
                     "enabled": True,
                     "config": {

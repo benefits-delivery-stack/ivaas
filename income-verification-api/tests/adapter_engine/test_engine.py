@@ -20,7 +20,6 @@ from ivaas_core.resilience import Resilience
 
 from adapter_engine.engine import AdapterEngine, engine
 from adapter_engine.registry import (
-    INCOME_SOURCE_ADAPTERS,
     AdapterRegistry,
     InitializedAdapter,
     registry,
@@ -180,14 +179,14 @@ def test_django_engine_uses_refreshed_registry(
     verification_context: VerificationContext,
 ) -> None:
     declarations = {
-        "stub": {
+        "stub_adapter": {
             "class": "tests.adapter_engine.fixtures.StubSource",
             "enabled": True,
             "retry_policy": None,
             "circuit_breaker": None,
         }
     }
-    with override_settings(**{INCOME_SOURCE_ADAPTERS: declarations}):
+    with override_settings(ADAPTERS=declarations):
         registry.refresh_from_settings()
         [result] = engine.verify(verification_request, verification_context)
 

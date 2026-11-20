@@ -13,7 +13,6 @@ from ivaas_core import (
 from ivaas_core.resilience import Resilience
 
 from adapter_engine.registry import (
-    INCOME_SOURCE_ADAPTERS,
     AdapterRegistry,
     InitializedAdapter,
     log_adapter_summary,
@@ -40,12 +39,12 @@ def adapter_settings_entry(**overrides: object) -> dict[str, dict[str, object]]:
         "circuit_breaker": None,
     }
     entry.update(overrides)
-    return {"stub": entry}
+    return {"stub_adapter": entry}
 
 
 def build_from_settings(adapter_settings: object) -> AdapterRegistry:
-    """Mimic the INCOME_SOURCE_ADAPTERS setting, then build a registry from it."""
-    with override_settings(**{INCOME_SOURCE_ADAPTERS: adapter_settings}):
+    """Mimic the ADAPTERS setting, then build a registry from it."""
+    with override_settings(ADAPTERS=adapter_settings):
         return AdapterRegistry.from_settings()
 
 
@@ -56,7 +55,7 @@ class TestFromSettings:
     def test_enabled_entry_is_instantiated_with_config(self) -> None:
         built = build_from_settings(adapter_settings_entry(config={"greeting": "hi"}))
 
-        initialized_adapter = built.get_adapter("stub")
+        initialized_adapter = built.get_adapter("stub_adapter")
         assert isinstance(initialized_adapter.adapter, IncomeSourceAdapter)
         assert getattr(initialized_adapter.adapter, "greeting", None) == "hi"
         assert isinstance(initialized_adapter.resilience, Resilience)
@@ -75,7 +74,7 @@ class TestFromSettings:
             )
         )
 
-        initialized_adapter = built.get_adapter("stub")
+        initialized_adapter = built.get_adapter("stub_adapter")
         assert isinstance(initialized_adapter.resilience, Resilience)
 
     def test_missing_config_value_fails_fast_naming_the_key(self) -> None:
@@ -86,25 +85,16 @@ class TestFromSettings:
         with pytest.raises(ImproperlyConfigured, match="cannot be imported"):
             build_from_settings(adapter_settings_entry(**{"class": "nowhere.Nothing"}))
 
-    def test_missing_class_declaration_fails_fast(self) -> None:
-        with pytest.raises(ImproperlyConfigured, match="'class'"):
-            build_from_settings(
-                {
-                    "stub": {
-                        "enabled": True,
-                        "retry_policy": None,
-                        "circuit_breaker": None,
-                    }
-                }
-            )
+    def test_entries_without_a_class_are_left_to_their_django_app(self) -> None:
+        assert build_from_settings({"webhook_adapter": {"enabled": True}}).adapters == {}
 
     @pytest.mark.parametrize("policy_name", ["retry_policy", "circuit_breaker"])
     def test_missing_policy_declaration_fails_fast(self, policy_name: str) -> None:
-        declaration = adapter_settings_entry()["stub"]
+        declaration = adapter_settings_entry()["stub_adapter"]
         del declaration[policy_name]
 
         with pytest.raises(ImproperlyConfigured, match=policy_name):
-            build_from_settings({"stub": declaration})
+            build_from_settings({"stub_adapter": declaration})
 
     def test_disabled_adapter_policy_is_still_validated(self) -> None:
         with pytest.raises(ImproperlyConfigured, match="retry_policy"):
@@ -124,7 +114,7 @@ class TestFromSettings:
 
     @pytest.mark.parametrize("adapter_settings", [None, [], "cdle"])
     def test_non_mapping_settings_value_fails_fast(self, adapter_settings: object) -> None:
-        expected = f"{INCOME_SOURCE_ADAPTERS} must be a mapping"
+        expected = "ADAPTERS must be a mapping"
         with pytest.raises(ImproperlyConfigured, match=expected):
             build_from_settings(adapter_settings)
 
@@ -148,17 +138,17 @@ class TestFromSettings:
     def test_omitted_config_is_valid(self) -> None:
         built = build_from_settings(adapter_settings_entry())
 
-        assert getattr(built.get_adapter("stub").adapter, "greeting", None) == "hello"
+        assert getattr(built.get_adapter("stub_adapter").adapter, "greeting", None) == "hello"
 
     def test_explicit_none_config_is_treated_as_omitted(self) -> None:
         built = build_from_settings(adapter_settings_entry(config=None))
 
-        assert getattr(built.get_adapter("stub").adapter, "greeting", None) == "hello"
+        assert getattr(built.get_adapter("stub_adapter").adapter, "greeting", None) == "hello"
 
     def test_duplicate_source_ids_fail_fast(self) -> None:
         adapter_settings = {
-            "one": adapter_settings_entry()["stub"],
-            "two": adapter_settings_entry()["stub"],
+            "one_adapter": adapter_settings_entry()["stub_adapter"],
+            "two_adapter": adapter_settings_entry()["stub_adapter"],
         }
 
         with pytest.raises(ImproperlyConfigured, match="source ids must be unique"):
@@ -167,11 +157,11 @@ class TestFromSettings:
 
 class TestProcessRegistry:
     def test_refresh_is_idempotent(self) -> None:
-        with override_settings(**{INCOME_SOURCE_ADAPTERS: adapter_settings_entry()}):
+        with override_settings(ADAPTERS=adapter_settings_entry()):
             registry.refresh_from_settings()
             registry.refresh_from_settings()
 
-            assert sorted(registry.adapters) == ["stub"]
+            assert sorted(registry.adapters) == ["stub_adapter"]
 
     def test_unknown_name_raises_helpfully(self) -> None:
         with pytest.raises(KeyError, match="no enabled income source adapter"):
@@ -181,16 +171,16 @@ class TestProcessRegistry:
         self, verification_request: VerificationRequest, verification_context: VerificationContext
     ) -> None:
         """The WP3 gate: load via settings, call it, catch the contract type."""
-        with override_settings(**{INCOME_SOURCE_ADAPTERS: adapter_settings_entry()}):
+        with override_settings(ADAPTERS=adapter_settings_entry()):
             registry.refresh_from_settings()
-            initialized_adapter = registry.get_adapter("stub")
+            initialized_adapter = registry.get_adapter("stub_adapter")
 
             assert isinstance(initialized_adapter.adapter, IncomeSourceAdapter)
             with pytest.raises(SubjectNotFound):
                 initialized_adapter.adapter.verify(verification_request, verification_context)
 
     def test_empty_declarations_enable_nothing(self) -> None:
-        with override_settings(**{INCOME_SOURCE_ADAPTERS: {}}):
+        with override_settings(ADAPTERS={}):
             registry.refresh_from_settings()
 
             assert dict(registry.adapters) == {}
@@ -199,20 +189,24 @@ class TestProcessRegistry:
         mock_logger = MagicMock()
         monkeypatch.setattr(LOGGER, mock_logger)
 
-        with override_settings(**{INCOME_SOURCE_ADAPTERS: adapter_settings_entry()}):
+        with override_settings(ADAPTERS=adapter_settings_entry()):
             registry.refresh_from_settings()
 
         initialized_calls = [
             call.args for call in mock_logger.info.call_args_list if "initialized" in call.args[0]
         ]
         assert len(initialized_calls) == 1
-        assert initialized_calls[0][1:] == ("stub", "STUB_1_0", initialized_calls[0][3])
+        assert initialized_calls[0][1:] == (
+            "stub_adapter",
+            "STUB_1_0",
+            initialized_calls[0][3],
+        )
 
     def test_empty_registry_logs_neutral_info(self, monkeypatch: pytest.MonkeyPatch) -> None:
         mock_logger = MagicMock()
         monkeypatch.setattr(LOGGER, mock_logger)
 
-        with override_settings(**{INCOME_SOURCE_ADAPTERS: {}}):
+        with override_settings(ADAPTERS={}):
             registry.refresh_from_settings()
 
         mock_logger.info.assert_called_once_with("no income source adapters configured")
@@ -262,7 +256,7 @@ class TestProcessRegistry:
         monkeypatch.setattr(LOGGER, mock_logger)
         monkeypatch.setattr(metadata, "packages_distributions", broken_scan)
 
-        with override_settings(**{INCOME_SOURCE_ADAPTERS: adapter_settings_entry()}):
+        with override_settings(ADAPTERS=adapter_settings_entry()):
             registry.refresh_from_settings()
 
         assert any("initialized" in call.args[0] for call in mock_logger.info.call_args_list)

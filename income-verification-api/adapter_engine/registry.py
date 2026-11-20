@@ -1,7 +1,7 @@
 """The application's registry of configured income source adapters.
 
-Settings declare adapters under `INCOME_SOURCE_ADAPTERS`; the module-level
-`registry` instance is the process-wide singleton, rebuilt at startup.
+Settings declare adapters under `ADAPTERS`; entries with the temporary `class`
+key still use the process-wide registry until their endpoints move into their apps.
 """
 
 import logging
@@ -18,9 +18,6 @@ from ivaas_core import IncomeSourceAdapter
 from ivaas_core.resilience import Resilience
 
 logger = logging.getLogger(__name__)
-
-# The settings name adapters are declared under
-INCOME_SOURCE_ADAPTERS = "INCOME_SOURCE_ADAPTERS"
 
 
 @dataclass(frozen=True)
@@ -39,16 +36,21 @@ class AdapterRegistry:
 
     @classmethod
     def from_settings(cls) -> Self:
-        """Instantiate and validate every adapter enabled in `INCOME_SOURCE_ADAPTERS`."""
-        adapters_settings = getattr(settings, INCOME_SOURCE_ADAPTERS, {})
+        """Instantiate and validate legacy income sources enabled in `ADAPTERS`."""
+        adapters_settings = getattr(settings, "ADAPTERS", {})
         if not isinstance(adapters_settings, Mapping):
-            raise ImproperlyConfigured(f"{INCOME_SOURCE_ADAPTERS} must be a mapping")
+            raise ImproperlyConfigured("ADAPTERS must be a mapping")
 
         registry_from_settings = cls()
         seen_source_ids: dict[str, str] = {}
         for name, declaration in adapters_settings.items():
             if not isinstance(declaration, Mapping):
                 raise ImproperlyConfigured(f"{name!r} adapter settings must be a mapping")
+
+            # shortcut: `class` marks adapters still served by the central endpoint; remove this
+            # registry after every adapter owns its endpoint.
+            if "class" not in declaration:
+                continue
 
             enabled = declaration.get("enabled", False)
             if not isinstance(enabled, bool):

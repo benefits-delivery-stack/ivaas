@@ -160,13 +160,11 @@ LOGGING: dict[str, Any] = {
 }
 
 # Adapter configurations
-
-## API Adapters
-# The class paths and config keys are opaque strings to the application instantiated by the
-# adapter registry
-
-INCOME_SOURCE_ADAPTERS: Mapping[str, Mapping[str, object]] = {
-    "cdle": {
+# Each key is a Django app module.
+# Enabled adapters join INSTALLED_APPS,expose their urls module under /api/, and log via the application handler.
+ADAPTERS: Mapping[str, Mapping[str, object]] = {
+    "cdle_adapter": {
+        # Temporary: the central registry uses this until the shared route is removed.
         "class": "cdle_adapter.CdleAdapter",
         "enabled": env.bool("CDLE_ADAPTER_ENABLED", default=False),
         "config": {
@@ -194,11 +192,6 @@ INCOME_SOURCE_ADAPTERS: Mapping[str, Mapping[str, object]] = {
             ),
         },
     },
-}
-
-## Webhook Adapters
-# Each key is a Django app module name.
-WEBHOOK_ADAPTERS: Mapping[str, Mapping[str, object]] = {
     "dpw_vmi_adapter": {
         "enabled": env.bool("DPW_VMI_ADAPTER_ENABLED", default=True),
         "config": {
@@ -212,15 +205,13 @@ WEBHOOK_ADAPTERS: Mapping[str, Mapping[str, object]] = {
         },
     },
 }
-INSTALLED_APPS += [name for name, declaration in WEBHOOK_ADAPTERS.items() if declaration["enabled"]]
 
-# Each adapter logs under its own package. Route every declared adapter's package through the
+_enabled_adapters = [name for name, declaration in ADAPTERS.items() if declaration["enabled"]]
+INSTALLED_APPS += _enabled_adapters
+
+# Each adapter logs under its own package. Route every enabled adapter's package through the
 # application's handler, so adapter logs are structured and carry the request context. Other
 # libraries keep Python's defaults and never get a DEBUG-level handler.
-for _declaration in INCOME_SOURCE_ADAPTERS.values():
-    _adapter_package = str(_declaration["class"]).partition(".")[0]
+for _adapter_module in _enabled_adapters:
+    _adapter_package = _adapter_module.partition(".")[0]
     LOGGING["loggers"][_adapter_package] = LOGGING["loggers"]["adapter_engine"]
-
-for _adapter_module, _declaration in WEBHOOK_ADAPTERS.items():
-    if _declaration["enabled"]:
-        LOGGING["loggers"][_adapter_module] = LOGGING["loggers"]["adapter_engine"]

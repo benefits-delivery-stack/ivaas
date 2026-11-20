@@ -17,15 +17,13 @@ pytestmark = pytest.mark.usefixtures("configured_api_authentication", "example_w
 def example_webhook_adapter() -> Iterator[None]:
     # To isolate the example webhook adapter for this test, install only non-adapter apps,
     # then manually set up the example_webhook_adapter in isolation
-    installed_apps = [
-        app for app in settings.INSTALLED_APPS if app not in settings.WEBHOOK_ADAPTERS
-    ]
+    installed_apps = [app for app in settings.INSTALLED_APPS if app not in settings.ADAPTERS]
     with (
         override_settings(
             # Alternative to overriding ROOT_URLCONF is reloading config.urls to re-run its include
             # loop, but there are some gotchas with that approach
             ROOT_URLCONF="tests.webhook_adapters.urls",
-            WEBHOOK_ADAPTERS={
+            ADAPTERS={
                 "example_webhook_adapter": {
                     "enabled": True,
                     "config": {"api_key": WEBHOOK_KEY},

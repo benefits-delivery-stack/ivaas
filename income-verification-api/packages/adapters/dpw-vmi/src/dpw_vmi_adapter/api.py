@@ -21,7 +21,7 @@ from dpw_vmi_adapter.services import DeliveryAcceptance, accept_document_deliver
 
 logger = logging.getLogger(__name__)
 api = NinjaAPI(urls_namespace="dpw_vmi", docs_url=None, openapi_url=None)
-config = cast(Mapping[str, str], settings.WEBHOOK_ADAPTERS["dpw_vmi_adapter"]["config"])
+config = cast(Mapping[str, str], settings.ADAPTERS["dpw_vmi_adapter"]["config"])
 
 
 class DpwVmiEventType(StrEnum):
