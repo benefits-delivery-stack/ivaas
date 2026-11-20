@@ -1,4 +1,4 @@
-"""Stable error codes exposed by the IVaaS API."""
+"""Stable error codes exposed by program-facing IVaaS APIs."""
 
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field

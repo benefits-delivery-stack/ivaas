@@ -345,12 +345,14 @@ source = { editable = "packages/adapters/dpw-vmi" }
 dependencies = [
     { name = "django" },
     { name = "django-ninja" },
+    { name = "ivaas-core" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "django" },
     { name = "django-ninja" },
+    { name = "ivaas-core", editable = "packages/ivaas-core" },
 ]
 
 [[package]]
@@ -371,12 +373,14 @@ source = { editable = "packages/adapters/example-webhook" }
 dependencies = [
     { name = "django" },
     { name = "django-ninja" },
+    { name = "ivaas-core" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "django" },
     { name = "django-ninja" },
+    { name = "ivaas-core", editable = "packages/ivaas-core" },
 ]
 
 [[package]]
@@ -531,7 +535,10 @@ name = "ivaas-core"
 version = "0.1.0"
 source = { editable = "packages/ivaas-core" }
 dependencies = [
+    { name = "django" },
+    { name = "django-ninja" },
     { name = "pybreaker" },
+    { name = "pyjwt", extra = ["crypto"] },
     { name = "tenacity" },
 ]
 
@@ -542,7 +549,10 @@ test = [
 
 [package.metadata]
 requires-dist = [
+    { name = "django", specifier = ">=6.0.9" },
+    { name = "django-ninja", specifier = ">=1.6.2" },
     { name = "pybreaker", specifier = ">=1.4.1" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.13.0" },
     { name = "tenacity", specifier = ">=9.1.4" },
 ]
 

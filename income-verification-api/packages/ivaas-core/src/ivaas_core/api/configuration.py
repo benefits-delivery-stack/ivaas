@@ -9,12 +9,12 @@ from types import MappingProxyType
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
-from income_verification.security.authentication import (
+from ivaas_core.api.authentication import (
     ConfiguredProgramResolver,
     ProgramAuthenticator,
     ProgramOAuth2ClientCredentials,
 )
-from income_verification.security.cognito import CognitoAccessTokenVerifier, CognitoJwksKeyProvider
+from ivaas_core.api.cognito import CognitoAccessTokenVerifier, CognitoJwksKeyProvider
 
 
 @dataclass(frozen=True, slots=True)

@@ -8,9 +8,9 @@ from ivaas_core import (
     VerificationContext,
     VerificationRequest,
 )
+from ivaas_core.api import LogField
 
 from adapter_engine.registry import AdapterRegistry, registry
-from income_verification.request_context import LogField
 from income_verification.schemas import SourceResult
 
 logger = logging.getLogger(__name__)

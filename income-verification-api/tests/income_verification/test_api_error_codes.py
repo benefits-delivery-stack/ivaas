@@ -1,14 +1,14 @@
 from http import HTTPStatus
 
 import pytest
-
-from income_verification.api_error_codes import (
+from ivaas_core.api.error_codes import (
     ERRORS,
     FIELD_ERROR_CODES,
     ErrorCode,
     ErrorDefinition,
     RequestValidationErrorDefinition,
 )
+
 from income_verification.routes import ERROR_RESPONSE_MODELS
 
 

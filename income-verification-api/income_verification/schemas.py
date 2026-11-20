@@ -16,12 +16,12 @@ from ivaas_core import (
 )
 from ivaas_core import LookbackPeriod as CoreLookbackPeriod
 from ivaas_core import VerificationRequest as CoreVerificationRequest
+from ivaas_core.api import ERRORS, ErrorCode
 from ninja import Field, Schema
 from pydantic import ConfigDict, model_validator
 from pydantic.alias_generators import to_camel
 from pydantic_core import PydanticCustomError
 
-from income_verification.api_error_codes import ERRORS, ErrorCode
 from income_verification.dtos import VerificationRequestEnvelope
 
 

@@ -14,19 +14,19 @@ from django.http import HttpRequest, HttpResponse
 from django.test import Client, RequestFactory, override_settings
 from example_adapter import ExampleAdapter
 from ivaas_core import SubjectNotFound
-
-from adapter_engine.registry import INCOME_SOURCE_ADAPTERS, registry
-from income_verification.api_error_codes import ERRORS, ErrorCode
-from income_verification.request_context import (
-    JsonLogFormatter,
+from ivaas_core.api import (
+    ERRORS,
+    ErrorCode,
     LogField,
     RequestContextFilter,
     RequestContextMiddleware,
-    set_client_log_context,
-    set_program_log_context,
     set_verification_log_context,
     set_webhook_request_id,
 )
+from ivaas_core.api.request_context import set_client_log_context, set_program_log_context
+
+from adapter_engine.registry import INCOME_SOURCE_ADAPTERS, registry
+from income_verification.log_redaction import JsonLogFormatter
 from tests.income_verification.security.authentication_test_support import (
     TEST_ACCESS_TOKEN,
     TEST_CLIENT_ID,
@@ -218,7 +218,7 @@ def test_rejects_invalid_text_fields(
 
 
 def test_rejects_missing_correlation_id(client: Client) -> None:
-    with patch("income_verification.api_errors.logger") as logger:
+    with patch("ivaas_core.api.errors.logger") as logger:
         response = client.post(
             INCOME_VERIFICATION_PATH,
             data=json.dumps(valid_request()),

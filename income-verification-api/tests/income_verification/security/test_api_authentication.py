@@ -11,22 +11,24 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.conf import settings
 from django.test import Client
-
-from income_verification.api import api_authentication
-from income_verification.api_error_codes import ERRORS, ErrorCode
-from income_verification.request_context import JsonLogFormatter, RequestContextFilter
-from income_verification.security import (
+from ivaas_core.api import (
+    ERRORS,
     AuthFailureReason,
+    ErrorCode,
+    RequestContextFilter,
     get_api_authentication,
 )
-from income_verification.security.authentication import (
+from ivaas_core.api.authentication import (
     ConfiguredProgramResolver,
     ProgramAuthenticator,
 )
-from income_verification.security.cognito import (
+from ivaas_core.api.cognito import (
     CognitoAccessTokenVerifier,
     SigningKeyUnavailableError,
 )
+
+from income_verification.api import api_authentication
+from income_verification.log_redaction import JsonLogFormatter
 from tests.income_verification.security.authentication_test_support import (
     ISSUER,
     REQUIRED_SCOPE,

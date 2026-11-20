@@ -4,8 +4,9 @@ import logging
 
 import pytest
 from django.conf import settings
+from ivaas_core.api import LogField
 
-from income_verification.request_context import JsonLogFormatter, LogField
+from income_verification.log_redaction import JsonLogFormatter
 
 
 def test_every_declared_adapter_package_logs_like_the_engine() -> None:

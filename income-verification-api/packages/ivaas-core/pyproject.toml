@@ -3,7 +3,13 @@ name = "ivaas-core"
 version = "0.1.0"
 description = "Shared contracts and integration support for the ivaas platform and its adapters."
 requires-python = ">=3.14.9"
-dependencies = ["pybreaker>=1.4.1", "tenacity>=9.1.4"]
+dependencies = [
+    "django>=6.0.9",
+    "django-ninja>=1.6.2",
+    "pybreaker>=1.4.1",
+    "pyjwt[crypto]>=2.13.0",
+    "tenacity>=9.1.4",
+]
 
 [dependency-groups]
 test = [

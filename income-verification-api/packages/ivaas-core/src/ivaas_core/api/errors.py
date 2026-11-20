@@ -10,22 +10,23 @@ from django.http import HttpRequest, HttpResponse
 from ninja import NinjaAPI
 from ninja.errors import HttpError, ValidationError
 
-from income_verification.api_error_codes import (
-    ERRORS,
-    FIELD_ERROR_CODES,
-    ErrorCode,
-    RequestValidationErrorDefinition,
-)
-from income_verification.correlation_id import CORRELATION_ID_HEADER_NAME
-from income_verification.request_context import LogField, get_correlation_id
-from income_verification.security import (
+from ivaas_core.api.authentication import (
     AuthenticationFailure,
     AuthenticationInfrastructureFailure,
     AuthFailureReason,
     AuthorizationFailure,
 )
+from ivaas_core.api.correlation_id import CORRELATION_ID_HEADER_NAME
+from ivaas_core.api.error_codes import (
+    ERRORS,
+    FIELD_ERROR_CODES,
+    ErrorCode,
+    RequestValidationErrorDefinition,
+)
+from ivaas_core.api.request_context import LogField, get_correlation_id
 
-logger = logging.getLogger(__name__)
+# Preserve the existing structured logger name while its implementation moves into ivaas-core.
+logger = logging.getLogger("income_verification.api_errors")
 
 # Bound structured log volume while retaining the total error count.
 MAX_LOGGED_VALIDATION_ERRORS = 5

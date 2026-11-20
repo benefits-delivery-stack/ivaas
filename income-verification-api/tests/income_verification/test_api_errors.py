@@ -9,6 +9,13 @@ from unittest.mock import patch
 import pytest
 from django.http import HttpRequest, HttpResponse
 from django.test import RequestFactory
+from ivaas_core.api import (
+    ERRORS,
+    ErrorCode,
+    RequestContextFilter,
+    RequestContextMiddleware,
+    register_exception_handlers,
+)
 from ninja import NinjaAPI
 from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
@@ -16,13 +23,7 @@ from pydantic import BaseModel, field_validator
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core import PydanticCustomError
 
-from income_verification.api_error_codes import ERRORS, ErrorCode
-from income_verification.api_errors import register_exception_handlers
-from income_verification.request_context import (
-    JsonLogFormatter,
-    RequestContextFilter,
-    RequestContextMiddleware,
-)
+from income_verification.log_redaction import JsonLogFormatter
 from income_verification.schemas import VerificationRequest
 
 CUSTOM_ERROR_TYPE_SENTINEL = "SENTINEL-PII-CUSTOM-ERROR-TYPE-90210"

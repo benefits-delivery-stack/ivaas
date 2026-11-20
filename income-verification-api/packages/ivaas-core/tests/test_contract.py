@@ -3,6 +3,8 @@
 Exercises contract the way the application will use it.
 """
 
+import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import FrozenInstanceError, asdict
 from datetime import UTC, date, datetime
@@ -29,6 +31,31 @@ from ivaas_core import (
 )
 
 MakeRequest = Callable[..., VerificationRequest]
+
+
+def test_root_import_does_not_load_dependency_bearing_submodules() -> None:
+    code = """
+import sys
+import ivaas_core
+
+unexpected = {
+    "django",
+    "pybreaker",
+    "tenacity",
+    "ivaas_core.api",
+    "ivaas_core.resilience",
+}.intersection(sys.modules)
+assert not unexpected, unexpected
+"""
+
+    result = subprocess.run(  # noqa: S603 - fixed interpreter and source owned by this test
+        [sys.executable, "-c", code],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
 
 
 def test_portable_validation_constraints_are_public() -> None:

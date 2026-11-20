@@ -8,7 +8,7 @@ from typing import Protocol
 from django.http import HttpRequest
 from ninja.security.base import AuthBase
 
-from income_verification.request_context import set_client_log_context, set_program_log_context
+from ivaas_core.api.request_context import set_client_log_context, set_program_log_context
 
 
 @dataclass(frozen=True, slots=True)

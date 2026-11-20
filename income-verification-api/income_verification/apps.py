@@ -11,6 +11,6 @@ class IncomeVerificationConfig(AppConfig):
         authentication object here makes invalid configuration fail at startup while avoiding
         network access; JWKS retrieval remains lazy until the first authenticated request.
         """
-        from income_verification.security import get_api_authentication
+        from ivaas_core.api import get_api_authentication
 
         get_api_authentication()

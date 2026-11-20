@@ -1,22 +1,19 @@
 """Request-scoped context exposed to application logging."""
 
-import json
 import logging
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 from enum import StrEnum
 from inspect import iscoroutinefunction, markcoroutinefunction
 from typing import cast
 
 from django.http import HttpRequest, HttpResponseBase
 
-from income_verification.correlation_id import (
+from ivaas_core.api.correlation_id import (
     CORRELATION_ID_HEADER_NAME,
     validated_correlation_id,
 )
-from income_verification.log_redaction import redacted_message
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,30 +128,6 @@ class RequestContextFilter(logging.Filter):
         if context.verification_id is not None:
             setattr(record, LogField.VERIFICATION_ID.value, context.verification_id)
         return True
-
-
-class JsonLogFormatter(logging.Formatter):
-    """Serialize allowlisted fields with backup redaction for application messages."""
-
-    def format(self, record: logging.LogRecord) -> str:
-        payload: dict[str, object] = {
-            "timestamp": datetime.fromtimestamp(record.created, tz=UTC)
-            .isoformat(timespec="milliseconds")
-            .replace("+00:00", "Z"),
-            "level": record.levelname,
-            "logger": record.name,
-            "message": redacted_message(record),
-        }
-        for field in LogField:
-            if hasattr(record, field.value):
-                payload[field.value] = getattr(record, field.value)
-        if record.exc_info and record.exc_info[0] is not None:
-            payload[LogField.EXCEPTION_TYPE.value] = record.exc_info[0].__name__
-        # Exception messages, tracebacks, and raw stack_info are intentionally omitted.
-        return json.dumps(
-            payload,
-            separators=(",", ":"),
-        )
 
 
 class RequestContextMiddleware:

@@ -67,7 +67,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "income_verification.health_check.HealthCheckMiddleware",
-    "income_verification.request_context.RequestContextMiddleware",
+    "ivaas_core.api.RequestContextMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -124,11 +124,11 @@ LOGGING: dict[str, Any] = {
     "version": 1,
     "disable_existing_loggers": False,
     "filters": {
-        "request_context": {"()": "income_verification.request_context.RequestContextFilter"},
+        "request_context": {"()": "ivaas_core.api.RequestContextFilter"},
     },
     "formatters": {
         "console": {
-            "()": "income_verification.request_context.JsonLogFormatter",
+            "()": "income_verification.log_redaction.JsonLogFormatter",
         },
     },
     "handlers": {

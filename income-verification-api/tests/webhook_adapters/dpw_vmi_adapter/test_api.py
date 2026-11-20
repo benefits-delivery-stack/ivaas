@@ -17,7 +17,7 @@ from dpw_vmi_adapter.forwarding import ProgramResponse
 from dpw_vmi_adapter.models import DeliveryStatus, DpwVmiDocumentDelivery
 from dpw_vmi_adapter.signing import sign
 
-from income_verification.request_context import JsonLogFormatter
+from income_verification.log_redaction import JsonLogFormatter
 
 WEBHOOK_PATH = "/dpw-vmi/v1/income-report"
 WEBHOOK_URL = f"/api{WEBHOOK_PATH}"
