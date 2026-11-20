@@ -7,7 +7,7 @@ It is a development dependency registered only by tests and must not be enabled 
 Tests configure the adapter with this mapping:
 
 ```python
-WEBHOOK_ADAPTERS = {
+ADAPTERS = {
     "example_webhook_adapter": {
         "enabled": True,
         "config": {"api_key": "example-webhook-test-key"},
@@ -17,4 +17,5 @@ WEBHOOK_ADAPTERS = {
 
 The API key authenticates requests to the inbound event endpoint.
 
-See [the webhook adapters section of the IVaaS documentation](../../../../docs/configuration/ivaas-configuration.md#webhook-adapters) for more details on registering and configuring webhook-based adapters like this one.
+See [the adapters section of the IVaaS documentation](../../../../docs/configuration/ivaas-configuration.md#adapters)
+for more details on registering and configuring adapters like this one.
