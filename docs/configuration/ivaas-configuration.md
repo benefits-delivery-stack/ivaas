@@ -166,7 +166,7 @@ Temporary `class` entries still validate their retry and breaker policies while 
 
 ##### `config`
 
-Adapter-owned settings. IVaaS treats these as opaque. 
+Adapter-owned settings. IVaaS treats these as opaque.
 
 [//]: # (TODO: Once removed, remove this note)
 For a temporary `class` entry, the

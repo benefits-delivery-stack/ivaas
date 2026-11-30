@@ -161,7 +161,8 @@ LOGGING: dict[str, Any] = {
 
 # Adapter configurations
 # Each key is a Django app module.
-# Enabled adapters join INSTALLED_APPS,expose their urls module under /api/, and log via the application handler.
+# Enabled adapters join INSTALLED_APPS, expose their urls module under /api/, and log via the
+# application handler.
 ADAPTERS: Mapping[str, Mapping[str, object]] = {
     "cdle_adapter": {
         # Temporary: the central registry uses this until the shared route is removed.
