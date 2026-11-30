@@ -16,6 +16,7 @@ from ivaas_core import (
     VerificationContext,
     VerificationRequest,
 )
+from ivaas_core.api import SourceResult
 from ivaas_core.resilience import Resilience
 
 from adapter_engine.engine import AdapterEngine, engine
@@ -24,7 +25,6 @@ from adapter_engine.registry import (
     InitializedAdapter,
     registry,
 )
-from income_verification.schemas import SourceResult
 
 
 class ScriptedAdapter(IncomeSourceAdapter):
@@ -97,7 +97,7 @@ def test_without_policies_calls_adapter_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     mock_logger = MagicMock()
-    monkeypatch.setattr("adapter_engine.engine.logger", mock_logger)
+    monkeypatch.setattr("ivaas_core.api.verification.logger", mock_logger)
     expected = _source_income()
     adapter_engine, adapter, _initialized_adapter = _engine([expected])
 
@@ -124,7 +124,7 @@ def test_contract_exception_becomes_the_source_status(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     mock_logger = MagicMock()
-    monkeypatch.setattr("adapter_engine.engine.logger", mock_logger)
+    monkeypatch.setattr("ivaas_core.api.verification.logger", mock_logger)
     adapter_engine, adapter, _initialized_adapter = _engine([error])
 
     [result] = adapter_engine.verify(verification_request, verification_context)

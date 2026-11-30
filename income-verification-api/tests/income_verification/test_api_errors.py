@@ -14,6 +14,7 @@ from ivaas_core.api import (
     ErrorCode,
     RequestContextFilter,
     RequestContextMiddleware,
+    VerificationRequest,
     register_exception_handlers,
 )
 from ninja import NinjaAPI
@@ -24,7 +25,6 @@ from pydantic import ValidationError as PydanticValidationError
 from pydantic_core import PydanticCustomError
 
 from income_verification.log_redaction import JsonLogFormatter
-from income_verification.schemas import VerificationRequest
 
 CUSTOM_ERROR_TYPE_SENTINEL = "SENTINEL-PII-CUSTOM-ERROR-TYPE-90210"
 INTERNAL_VALIDATOR_SENTINEL = "PII_SENTINEL_INTERNAL_VALIDATOR_123456789"
@@ -120,7 +120,7 @@ def _runtime_error_from_core_request(
 
     with (
         patch(
-            "income_verification.schemas.CoreVerificationRequest",
+            "ivaas_core.api.verification.CoreVerificationRequest",
             side_effect=raise_unexpected_error,
         ),
         pytest.raises(RuntimeError) as caught,
@@ -142,7 +142,7 @@ def _http_error_from_core_request(
 
     with (
         patch(
-            "income_verification.schemas.CoreVerificationRequest",
+            "ivaas_core.api.verification.CoreVerificationRequest",
             side_effect=raise_http_error,
         ),
         pytest.raises(HttpError) as caught,
@@ -227,7 +227,7 @@ def test_unexpected_exception_logs_safe_innermost_qualified_origin(
     serialized = captured_api_error_logs.getvalue()
     record = json.loads(serialized)
     assert record["exception.type"] == "builtins.RuntimeError"
-    assert record["exception.origin.module"] == "income_verification.schemas"
+    assert record["exception.origin.module"] == "ivaas_core.api.verification"
     assert record["exception.origin.function"] == "VerificationRequest._to_core_request"
     assert isinstance(record["exception.origin.line"], int)
     assert exception_sentinel not in serialized
@@ -330,7 +330,7 @@ def test_internal_http_errors_log_safe_structural_diagnostics(
     serialized = captured_api_error_logs.getvalue()
     record = json.loads(serialized)
     assert record["exception.type"] == f"{HttpError.__module__}.{HttpError.__qualname__}"
-    assert record["exception.origin.module"] == "income_verification.schemas"
+    assert record["exception.origin.module"] == "ivaas_core.api.verification"
     assert record["exception.origin.function"] == "VerificationRequest._to_core_request"
     assert isinstance(record["exception.origin.line"], int)
     assert sentinel not in response.content.decode()

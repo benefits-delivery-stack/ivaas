@@ -1,8 +1,7 @@
 import pytest
 from ivaas_core import SourceStatus
+from ivaas_core.api import SourceResult
 from pydantic import ValidationError
-
-from income_verification.schemas import SourceResult
 
 
 def test_source_result_requires_nullable_fields() -> None:

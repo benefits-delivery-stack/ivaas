@@ -616,7 +616,7 @@ def test_openapi_documentation_endpoint(client: Client) -> None:
 
 def test_core_runtime_error_during_request_validation_returns_500(client: Client) -> None:
     with patch(
-        "income_verification.schemas.CoreVerificationRequest",
+        "ivaas_core.api.verification.CoreVerificationRequest",
         side_effect=RuntimeError("simulated unexpected failure"),
     ):
         response = post_verification(client, valid_request())

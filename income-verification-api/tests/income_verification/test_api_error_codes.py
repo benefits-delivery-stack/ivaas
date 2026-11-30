@@ -1,6 +1,7 @@
 from http import HTTPStatus
 
 import pytest
+from ivaas_core.api import ERROR_RESPONSE_MODELS
 from ivaas_core.api.error_codes import (
     ERRORS,
     FIELD_ERROR_CODES,
@@ -8,8 +9,6 @@ from ivaas_core.api.error_codes import (
     ErrorDefinition,
     RequestValidationErrorDefinition,
 )
-
-from income_verification.routes import ERROR_RESPONSE_MODELS
 
 
 def test_request_validation_errors_use_the_locked_bad_request_definition() -> None:

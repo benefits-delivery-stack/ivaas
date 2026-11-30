@@ -89,7 +89,7 @@ def _sensitive_model_keys(model: type) -> frozenset[str]:
 @cache
 def _sensitive_message_keys() -> frozenset[str]:
     # Load API schemas after Django settings have initialized logging.
-    from income_verification.schemas import SourceResult, VerificationRequest, VerificationResponse
+    from ivaas_core.api import SourceResult, VerificationRequest, VerificationResponse
 
     return _SENSITIVE_LOG_KEYS.union(
         *(

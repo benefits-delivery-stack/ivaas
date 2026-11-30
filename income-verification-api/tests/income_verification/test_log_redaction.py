@@ -4,11 +4,10 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from ivaas_core.api import LogField
+from ivaas_core.api import LogField, VerificationRequest
 from pydantic import BaseModel
 
 from income_verification.log_redaction import JsonLogFormatter
-from income_verification.schemas import VerificationRequest
 
 
 def _record(message: object, *args: object) -> logging.LogRecord:

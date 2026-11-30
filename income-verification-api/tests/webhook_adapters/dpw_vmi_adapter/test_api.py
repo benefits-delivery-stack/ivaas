@@ -86,6 +86,7 @@ def forward_webhook_mock(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 @pytest.fixture
 def dpw_vmi_adapter() -> Iterator[None]:
+    installed_apps = [app for app in settings.INSTALLED_APPS if app not in settings.ADAPTERS]
     with (
         override_settings(
             ROOT_URLCONF="tests.webhook_adapters.dpw_vmi_adapter.urls",
@@ -102,9 +103,7 @@ def dpw_vmi_adapter() -> Iterator[None]:
             },
             PROGRAMS=PROGRAMS,
         ),
-        override_settings(
-            INSTALLED_APPS=list(dict.fromkeys([*settings.INSTALLED_APPS, "dpw_vmi_adapter"]))
-        ),
+        override_settings(INSTALLED_APPS=[*installed_apps, "dpw_vmi_adapter"]),
     ):
         yield
 
