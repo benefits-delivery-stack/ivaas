@@ -42,6 +42,7 @@ The [E2E suite](../../e2e_tests/test_api.py) uses pytest and Python's standard-l
 | `E2E_EXPECTED_PROGRAM`, `E2E_EXPECTED_ENVIRONMENT` | Expected values from the authenticated connection test.                     |
 | `E2E_API_VERSION`                                 | Optional; defaults to `v1`.                                                 |
 | `E2E_SCOPE`                                       | Optional; defaults to `ivaas/income.verify`.                                |
+| `E2E_ADAPTER`                                     | Required for verification; `<adapter>` in `/api/<adapter>/<version>`.        |
 | `E2E_NO_INCOME_CASES`                             | Optional path to a private JSON file defining approved no-income scenarios. |
 
 From the IVaaS repository root, on a fresh CI runner:
