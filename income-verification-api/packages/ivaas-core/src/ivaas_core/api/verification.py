@@ -48,8 +48,7 @@ __all__ = [
     "openapi_responses",
 ]
 
-# shortcut: preserve the existing logger field until the central engine is removed.
-logger = logging.getLogger("adapter_engine.engine")
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,7 +342,7 @@ def invoke_income_source(
         "Adapter '%s' invoked to handle request",
         name,
         extra={
-            LogField.EVENT_NAME.value: "adapter_engine.adapter.invoked",
+            LogField.EVENT_NAME.value: "income_verification.source.invoked",
             LogField.SOURCE_ID.value: source_id,
         },
     )
@@ -355,7 +354,7 @@ def invoke_income_source(
             "income source adapter %r completed without returning income data",
             name,
             extra={
-                LogField.EVENT_NAME.value: "adapter_engine.adapter.completed",
+                LogField.EVENT_NAME.value: "income_verification.source.completed",
                 LogField.EXCEPTION_TYPE.value: type(error).__name__,
                 LogField.SOURCE_ID.value: source_id,
             },
@@ -371,7 +370,7 @@ def invoke_income_source(
         "adapter '%s' invocation completed successfully",
         name,
         extra={
-            LogField.EVENT_NAME.value: "adapter_engine.adapter.completed",
+            LogField.EVENT_NAME.value: "income_verification.source.completed",
             LogField.SOURCE_ID.value: source_id,
         },
     )

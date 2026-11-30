@@ -29,7 +29,7 @@ from income_verification.log_redaction import JsonLogFormatter
 CUSTOM_ERROR_TYPE_SENTINEL = "SENTINEL-PII-CUSTOM-ERROR-TYPE-90210"
 INTERNAL_VALIDATOR_SENTINEL = "PII_SENTINEL_INTERNAL_VALIDATOR_123456789"
 CORRELATION_ID = "8c3d1e90-5a27-4b6f-9e14-2f7b0c9a5d31:error-test"
-ERROR_PATH = "/api/v1/income-verification"
+ERROR_PATH = "/api/example/v1/income-verification"
 
 
 class CustomErrorSchema(BaseModel):
@@ -64,13 +64,20 @@ def captured_api_error_logs() -> Iterator[StringIO]:
     handler = logging.StreamHandler(stream)
     handler.addFilter(RequestContextFilter())
     handler.setFormatter(JsonLogFormatter())
-    logger = logging.getLogger("income_verification")
-    original_handlers = logger.handlers
-    logger.handlers = [handler]
+    loggers = [
+        logging.getLogger("income_verification"),
+        logging.getLogger("ivaas_core.api.errors"),
+    ]
+    original_state = [(logger.handlers, logger.propagate) for logger in loggers]
+    for logger in loggers:
+        logger.handlers = [handler]
+        logger.propagate = False
     try:
         yield stream
     finally:
-        logger.handlers = original_handlers
+        for logger, (handlers, propagate) in zip(loggers, original_state, strict=True):
+            logger.handlers = handlers
+            logger.propagate = propagate
 
 
 def _dispatch_exception(exc: Exception) -> HttpResponse:

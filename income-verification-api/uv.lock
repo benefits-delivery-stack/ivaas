@@ -360,11 +360,17 @@ name = "example-adapter"
 version = "0.1.0"
 source = { editable = "packages/adapters/example" }
 dependencies = [
+    { name = "django" },
+    { name = "django-ninja" },
     { name = "ivaas-core" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "ivaas-core", editable = "packages/ivaas-core" }]
+requires-dist = [
+    { name = "django" },
+    { name = "django-ninja" },
+    { name = "ivaas-core", editable = "packages/ivaas-core" },
+]
 
 [[package]]
 name = "example-webhook-adapter"

@@ -43,7 +43,7 @@ from tests.income_verification.security.authentication_test_support import (
 pytestmark = pytest.mark.usefixtures("configured_api_authentication")
 
 API_ROOT = "/api"
-INCOME_VERIFICATION_PATH = f"{API_ROOT}/{settings.API_VERSION}/income-verification"
+INCOME_VERIFICATION_PATH = f"{API_ROOT}/example/v1/income-verification"
 TEST_CONNECTION_PATH = f"{API_ROOT}/{settings.API_VERSION}/test-connection"
 CORRELATION_ID = "8c3d1e90-5a27-4b6f-9e14-2f7b0c9a5d31:auth-test"
 
@@ -72,17 +72,25 @@ def capture_api_logs() -> Generator[StringIO]:
     handler = logging.StreamHandler(stream)
     handler.addFilter(RequestContextFilter())
     handler.setFormatter(JsonLogFormatter())
-    logger = logging.getLogger("income_verification")
-    original_handlers = logger.handlers
-    logger.handlers = [handler]
+    loggers = [
+        logging.getLogger("income_verification"),
+        logging.getLogger("ivaas_core.api.errors"),
+    ]
+    original_state = [(logger.handlers, logger.propagate) for logger in loggers]
+    for logger in loggers:
+        logger.handlers = [handler]
+        logger.propagate = False
     try:
         yield stream
     finally:
-        logger.handlers = original_handlers
+        for logger, (handlers, propagate) in zip(loggers, original_state, strict=True):
+            logger.handlers = handlers
+            logger.propagate = propagate
 
 
 def test_income_verification_rejects_missing_auth_and_echoes_valid_correlation(
     client: Client,
+    example_adapter_api: None,
 ) -> None:
     response = client.post(
         INCOME_VERIFICATION_PATH,

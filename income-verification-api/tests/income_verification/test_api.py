@@ -9,9 +9,8 @@ from unittest.mock import MagicMock, patch
 from uuid import UUID
 
 import pytest
-from django.conf import settings
 from django.http import HttpRequest, HttpResponse
-from django.test import Client, RequestFactory, override_settings
+from django.test import Client, RequestFactory
 from example_adapter import ExampleAdapter
 from ivaas_core import SubjectNotFound
 from ivaas_core.api import (
@@ -25,7 +24,6 @@ from ivaas_core.api import (
 )
 from ivaas_core.api.request_context import set_client_log_context, set_program_log_context
 
-from adapter_engine.registry import registry
 from income_verification.log_redaction import JsonLogFormatter
 from tests.income_verification.security.authentication_test_support import (
     TEST_ACCESS_TOKEN,
@@ -33,28 +31,11 @@ from tests.income_verification.security.authentication_test_support import (
     TEST_PROGRAM_ID,
 )
 
-pytestmark = pytest.mark.usefixtures("configured_api_authentication")
+pytestmark = pytest.mark.usefixtures("configured_api_authentication", "example_adapter_api")
 
 CORRELATION_ID = "8c3d1e90-5a27-4b6f-9e14-2f7b0c9a5d31:APP-2026-004471"
 API_ROOT = "/api"
-INCOME_VERIFICATION_PATH = f"{API_ROOT}/{settings.API_VERSION}/income-verification"
-EXAMPLE_ADAPTER_SETTINGS = {
-    "example_adapter": {
-        "class": "example_adapter.ExampleAdapter",
-        "enabled": True,
-        "retry_policy": None,
-        "circuit_breaker": None,
-    }
-}
-
-
-@pytest.fixture(autouse=True)
-def example_adapter_registered() -> Iterator[None]:
-    """Serve every request from the example adapter, whatever the machine's settings enable."""
-    with override_settings(ADAPTERS=EXAMPLE_ADAPTER_SETTINGS):
-        registry.refresh_from_settings()
-        yield
-    registry.refresh_from_settings()
+INCOME_VERIFICATION_PATH = f"{API_ROOT}/example/v1/income-verification"
 
 
 def authenticated_headers(**headers: str) -> dict[str, str]:
@@ -102,13 +83,23 @@ def captured_income_verification_logs() -> Iterator[StringIO]:
     handler = logging.StreamHandler(stream)
     handler.addFilter(RequestContextFilter())
     handler.setFormatter(JsonLogFormatter())
-    logger = logging.getLogger("income_verification")
-    original_handlers = logger.handlers
-    logger.handlers = [handler]
+    loggers = [
+        logging.getLogger("example_adapter.api"),
+        logging.getLogger("income_verification"),
+        logging.getLogger("ivaas_core.api.errors"),
+    ]
+    original_state = [(logger.handlers, logger.level, logger.propagate) for logger in loggers]
+    for logger in loggers:
+        logger.handlers = [handler]
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
     try:
         yield stream
     finally:
-        logger.handlers = original_handlers
+        for logger, (handlers, level, propagate) in zip(loggers, original_state, strict=True):
+            logger.handlers = handlers
+            logger.setLevel(level)
+            logger.propagate = propagate
 
 
 def test_health_endpoint(client: Client) -> None:
@@ -119,7 +110,7 @@ def test_health_endpoint(client: Client) -> None:
 
 
 def test_accepts_verification_request(client: Client) -> None:
-    with patch("income_verification.routes.logger") as logger:
+    with patch("example_adapter.api.logger") as logger:
         response = post_verification(client, valid_request())
 
     assert response.status_code == 200
@@ -349,7 +340,7 @@ def test_stdout_is_structured_and_request_context_does_not_leak(
     assert len(records) == 2
     accepted, outside_request = records
     assert accepted["level"] == "INFO"
-    assert accepted["logger"] == "income_verification.routes"
+    assert accepted["logger"] == "example_adapter.api"
     assert accepted["message"] == "income verification request accepted"
     assert accepted["event.name"] == "income_verification.request.accepted"
     assert accepted["ivaas.correlation.id"] == CORRELATION_ID
@@ -382,7 +373,10 @@ def test_downstream_logs_inherit_verification_context(client: Client) -> None:
     handler = logging.StreamHandler(stream)
     handler.addFilter(RequestContextFilter())
     handler.setFormatter(JsonLogFormatter())
-    downstream_loggers = [logging.getLogger("adapter_engine"), logging.getLogger("example_adapter")]
+    downstream_loggers = [
+        logging.getLogger("example_adapter"),
+        logging.getLogger("ivaas_core.api.verification"),
+    ]
     original_state = [(logger.handlers, logger.level) for logger in downstream_loggers]
     for logger in downstream_loggers:
         logger.handlers = [handler]
@@ -601,17 +595,17 @@ def test_rejects_malformed_json(client: Client) -> None:
 
 
 def test_openapi_exposes_versioned_income_verification_path(client: Client) -> None:
-    schema = client.get(f"{API_ROOT}/openapi.json").json()
+    schema = client.get(f"{API_ROOT}/example/v1/openapi.json").json()
 
-    assert schema["info"]["version"] == settings.API_VERSION
+    assert schema["info"]["version"] == "v1"
+    assert schema["info"]["title"] == "Example Income Verification API"
     assert INCOME_VERIFICATION_PATH in schema["paths"]
     assert f"{API_ROOT}/health" not in schema["paths"]
 
 
 def test_openapi_documentation_endpoint(client: Client) -> None:
-    response = client.get(f"{API_ROOT}/docs")
-
-    assert response.status_code == 200
+    assert client.get(f"{API_ROOT}/docs").status_code == 200
+    assert client.get(f"{API_ROOT}/example/v1/docs").status_code == 200
 
 
 def test_core_runtime_error_during_request_validation_returns_500(client: Client) -> None:

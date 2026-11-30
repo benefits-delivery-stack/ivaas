@@ -11,9 +11,7 @@ from income_verification.log_redaction import JsonLogFormatter
 
 
 def _record(message: object, *args: object) -> logging.LogRecord:
-    return logging.LogRecord(
-        "adapter_engine.test", logging.WARNING, __file__, 1, message, args, None
-    )
+    return logging.LogRecord("ivaas_core.test", logging.WARNING, __file__, 1, message, args, None)
 
 
 @pytest.mark.parametrize(

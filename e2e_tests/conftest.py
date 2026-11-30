@@ -64,10 +64,7 @@ def access_token() -> str:
     return token
 
 
-@pytest.fixture
-def api(base_url: str, access_token: str, record_property: RecordProperty) -> ApiRequest:
-    prefix = f"{base_url}/api/{os.environ.get('E2E_API_VERSION', 'v1')}"
-
+def api_request(prefix: str, access_token: str, record_property: RecordProperty) -> ApiRequest:
     def request(path: str, payload: dict[str, Any] | None = None) -> tuple[int, Any]:
         correlation_id = str(uuid4())
         record_property(f"correlation_id_{path}", correlation_id)
@@ -94,6 +91,19 @@ def api(base_url: str, access_token: str, record_property: RecordProperty) -> Ap
 
 
 @pytest.fixture
-def verified_api(api: ApiRequest) -> ApiRequest:
+def api(base_url: str, access_token: str, record_property: RecordProperty) -> ApiRequest:
+    version = os.environ.get("E2E_API_VERSION", "v1")
+    return api_request(f"{base_url}/api/{version}", access_token, record_property)
+
+
+@pytest.fixture
+def verified_api(
+    api: ApiRequest,
+    base_url: str,
+    access_token: str,
+    record_property: RecordProperty,
+) -> ApiRequest:
     check_connection(api)
-    return api
+    adapter = required_env("E2E_ADAPTER")
+    version = os.environ.get("E2E_API_VERSION", "v1")
+    return api_request(f"{base_url}/api/{adapter}/{version}", access_token, record_property)

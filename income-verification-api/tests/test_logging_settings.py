@@ -9,20 +9,20 @@ from ivaas_core.api import LogField
 from income_verification.log_redaction import JsonLogFormatter
 
 
-def test_every_enabled_adapter_package_logs_like_the_engine() -> None:
-    engine_logger = settings.LOGGING["loggers"]["adapter_engine"]
+def test_every_enabled_adapter_package_logs_like_the_core() -> None:
+    core_logger = settings.LOGGING["loggers"]["ivaas_core"]
 
     for module, declaration in settings.ADAPTERS.items():
         if not declaration["enabled"]:
             continue
         package = module.partition(".")[0]
-        assert settings.LOGGING["loggers"][package] == engine_logger
+        assert settings.LOGGING["loggers"][package] == core_logger
 
 
-def test_engine_and_adapter_handlers_redact_messages_and_preserve_source_id(
+def test_core_and_adapter_handlers_redact_messages_and_preserve_source_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    packages = {"adapter_engine"} | {
+    packages = {"ivaas_core"} | {
         module.partition(".")[0]
         for module, declaration in settings.ADAPTERS.items()
         if declaration["enabled"]

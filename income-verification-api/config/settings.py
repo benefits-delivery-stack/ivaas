@@ -62,7 +62,6 @@ PROGRAMS: Mapping[str, Mapping[str, Mapping[str, object]]] = {
 
 INSTALLED_APPS = [
     "income_verification",
-    "adapter_engine",
 ]
 
 MIDDLEWARE = [
@@ -146,11 +145,6 @@ LOGGING: dict[str, Any] = {
             "level": env.str("DJANGO_LOG_LEVEL", default="INFO"),
             "propagate": False,
         },
-        "adapter_engine": {
-            "handlers": ["console"],
-            "level": env.str("DJANGO_LOG_LEVEL", default="INFO"),
-            "propagate": False,
-        },
         "ivaas_core": {
             "handlers": ["console"],
             "level": env.str("DJANGO_LOG_LEVEL", default="INFO"),
@@ -165,8 +159,6 @@ LOGGING: dict[str, Any] = {
 # application handler.
 ADAPTERS: Mapping[str, Mapping[str, object]] = {
     "cdle_adapter": {
-        # Temporary: the central registry uses this until the shared route is removed.
-        "class": "cdle_adapter.CdleAdapter",
         "enabled": env.bool("CDLE_ADAPTER_ENABLED", default=False),
         "config": {
             "account_url": env("CDLE_ACCOUNT_URL", default=None),
@@ -215,4 +207,4 @@ INSTALLED_APPS += _enabled_adapters
 # libraries keep Python's defaults and never get a DEBUG-level handler.
 for _adapter_module in _enabled_adapters:
     _adapter_package = _adapter_module.partition(".")[0]
-    LOGGING["loggers"][_adapter_package] = LOGGING["loggers"]["adapter_engine"]
+    LOGGING["loggers"][_adapter_package] = LOGGING["loggers"]["ivaas_core"]

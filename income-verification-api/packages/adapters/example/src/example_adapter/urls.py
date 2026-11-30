@@ -1,4 +1,7 @@
 """Route requests to the example adapter API."""
 
-# TODO: Add the versioned route after the adapter endpoint contract is settled.
-urlpatterns: list[object] = []
+from django.urls import path
+
+from example_adapter.api import api
+
+urlpatterns = [path("example/v1/", api.urls)]

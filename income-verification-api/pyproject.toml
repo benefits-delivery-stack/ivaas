@@ -113,7 +113,7 @@ testpaths = ["tests", "packages"]
 python_files = ["test_*.py"]
 
 [tool.coverage.run]
-source = ["income_verification", "adapter_engine", "ivaas_core"]
+source = ["example_adapter", "income_verification", "ivaas_core"]
 omit = ["*/migrations/*"]
 branch = true
 

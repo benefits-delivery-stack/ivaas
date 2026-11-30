@@ -25,8 +25,7 @@ from ivaas_core.api.error_codes import (
 )
 from ivaas_core.api.request_context import LogField, get_correlation_id
 
-# Preserve the existing structured logger name while its implementation moves into ivaas-core.
-logger = logging.getLogger("income_verification.api_errors")
+logger = logging.getLogger(__name__)
 
 # Bound structured log volume while retaining the total error count.
 MAX_LOGGED_VALIDATION_ERRORS = 5
@@ -46,7 +45,6 @@ _AUTHENTICATION_ERROR_CODES: dict[AuthFailureReason, ErrorCode] = {
 
 _FIRST_PARTY_MODULE_NAMESPACES = frozenset(
     {
-        "adapter_engine",
         "income_verification",
         "ivaas_core",
     }

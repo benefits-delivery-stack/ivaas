@@ -2,11 +2,10 @@ from pathlib import Path
 
 from django.test import override_settings
 
-from adapter_engine.checks import unreferenced_adapter_wheels
+from income_verification.checks import unreferenced_adapter_wheels
 
 STUB_DECLARATIONS = {
     "stub_adapter": {
-        "class": "legacy_source.StubAdapter",
         "enabled": False,
         "retry_policy": None,
         "circuit_breaker": None,
@@ -38,14 +37,14 @@ def test_undeclared_wheel_warns(tmp_path: Path) -> None:
     with override_settings(BASE_DIR=base_dir, ADAPTERS=STUB_DECLARATIONS):
         messages = unreferenced_adapter_wheels()
 
-    assert [message.id for message in messages] == ["adapter_engine.W001"]
+    assert [message.id for message in messages] == ["income_verification.W001"]
     assert "stray_adapter-9.9.9" in messages[0].msg
 
 
 def test_disabled_but_declared_wheel_is_silent(tmp_path: Path) -> None:
-    base = wheels_dir(tmp_path, ["stub_adapter-1.0.0-py3-none-any.whl"])
+    base_dir = wheels_dir(tmp_path, ["stub_adapter-1.0.0-py3-none-any.whl"])
 
-    with override_settings(BASE_DIR=base, ADAPTERS=STUB_DECLARATIONS):
+    with override_settings(BASE_DIR=base_dir, ADAPTERS=STUB_DECLARATIONS):
         assert unreferenced_adapter_wheels() == []
 
 

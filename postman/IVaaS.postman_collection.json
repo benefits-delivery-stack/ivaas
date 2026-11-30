@@ -19,6 +19,12 @@
       "description": "Must match the application's API_VERSION setting."
     },
     {
+      "key": "incomeAdapter",
+      "value": "",
+      "type": "string",
+      "description": "Set in the selected Postman environment to the adapter API segment used for income-verification requests."
+    },
+    {
       "key": "dpwVmiWebhookPath",
       "value": "/dpw-vmi/v1/income-report",
       "type": "string",
@@ -156,7 +162,7 @@
           ]
         },
         {
-          "name": "Generated OpenAPI document",
+          "name": "Generated adapter OpenAPI document",
           "request": {
             "auth": {
               "type": "noauth"
@@ -164,9 +170,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/openapi.json",
+              "raw": "{{baseUrl}}/{{incomeAdapter}}/{{apiVersion}}/openapi.json",
               "host": ["{{baseUrl}}"],
-              "path": ["openapi.json"]
+              "path": ["{{incomeAdapter}}", "{{apiVersion}}", "openapi.json"]
             },
             "description": "The code-generated API contract used by Swagger UI."
           },
@@ -179,9 +185,10 @@
                   "pm.test('returns 200', () => pm.response.to.have.status(200));",
                   "pm.test('advertises the configured API version and route', () => {",
                   "  const document = pm.response.json();",
+                  "  const adapter = pm.collectionVariables.get('incomeAdapter');",
                   "  const version = pm.collectionVariables.get('apiVersion');",
                   "  pm.expect(document.info.version).to.equal(version);",
-                  "  pm.expect(document.paths).to.have.property(`/api/${version}/income-verification`);",
+                  "  pm.expect(document.paths).to.have.property(`/api/${adapter}/${version}/income-verification`);",
                   "});"
                 ]
               }
@@ -411,9 +418,9 @@
               }
             },
             "url": {
-              "raw": "{{baseUrl}}/{{apiVersion}}/income-verification",
+              "raw": "{{baseUrl}}/{{incomeAdapter}}/{{apiVersion}}/income-verification",
               "host": ["{{baseUrl}}"],
-              "path": ["{{apiVersion}}", "income-verification"]
+              "path": ["{{incomeAdapter}}", "{{apiVersion}}", "income-verification"]
             }
           },
           "event": [
@@ -465,9 +472,9 @@
               }
             },
             "url": {
-              "raw": "{{baseUrl}}/{{apiVersion}}/income-verification",
+              "raw": "{{baseUrl}}/{{incomeAdapter}}/{{apiVersion}}/income-verification",
               "host": ["{{baseUrl}}"],
-              "path": ["{{apiVersion}}", "income-verification"]
+              "path": ["{{incomeAdapter}}", "{{apiVersion}}", "income-verification"]
             },
             "description": "Minimum documented verification request using last4Ssn."
           },
@@ -522,9 +529,9 @@
               }
             },
             "url": {
-              "raw": "{{baseUrl}}/{{apiVersion}}/income-verification",
+              "raw": "{{baseUrl}}/{{incomeAdapter}}/{{apiVersion}}/income-verification",
               "host": ["{{baseUrl}}"],
-              "path": ["{{apiVersion}}", "income-verification"]
+              "path": ["{{incomeAdapter}}", "{{apiVersion}}", "income-verification"]
             },
             "description": "Complete documented verification request using ssn instead of last4Ssn."
           },
@@ -569,9 +576,9 @@
               }
             },
             "url": {
-              "raw": "{{baseUrl}}/{{apiVersion}}/income-verification",
+              "raw": "{{baseUrl}}/{{incomeAdapter}}/{{apiVersion}}/income-verification",
               "host": ["{{baseUrl}}"],
-              "path": ["{{apiVersion}}", "income-verification"]
+              "path": ["{{incomeAdapter}}", "{{apiVersion}}", "income-verification"]
             }
           },
           "event": [
@@ -623,9 +630,9 @@
               }
             },
             "url": {
-              "raw": "{{baseUrl}}/{{apiVersion}}/income-verification",
+              "raw": "{{baseUrl}}/{{incomeAdapter}}/{{apiVersion}}/income-verification",
               "host": ["{{baseUrl}}"],
-              "path": ["{{apiVersion}}", "income-verification"]
+              "path": ["{{incomeAdapter}}", "{{apiVersion}}", "income-verification"]
             }
           },
           "event": [
@@ -675,9 +682,9 @@
               }
             },
             "url": {
-              "raw": "{{baseUrl}}/{{apiVersion}}/income-verification",
+              "raw": "{{baseUrl}}/{{incomeAdapter}}/{{apiVersion}}/income-verification",
               "host": ["{{baseUrl}}"],
-              "path": ["{{apiVersion}}", "income-verification"]
+              "path": ["{{incomeAdapter}}", "{{apiVersion}}", "income-verification"]
             }
           },
           "event": [
@@ -727,9 +734,9 @@
               }
             },
             "url": {
-              "raw": "{{baseUrl}}/{{apiVersion}}/income-verification",
+              "raw": "{{baseUrl}}/{{incomeAdapter}}/{{apiVersion}}/income-verification",
               "host": ["{{baseUrl}}"],
-              "path": ["{{apiVersion}}", "income-verification"]
+              "path": ["{{incomeAdapter}}", "{{apiVersion}}", "income-verification"]
             }
           },
           "event": [
@@ -779,9 +786,9 @@
               }
             },
             "url": {
-              "raw": "{{baseUrl}}/{{apiVersion}}/income-verification",
+              "raw": "{{baseUrl}}/{{incomeAdapter}}/{{apiVersion}}/income-verification",
               "host": ["{{baseUrl}}"],
-              "path": ["{{apiVersion}}", "income-verification"]
+              "path": ["{{incomeAdapter}}", "{{apiVersion}}", "income-verification"]
             }
           },
           "event": [
@@ -831,9 +838,9 @@
               }
             },
             "url": {
-              "raw": "{{baseUrl}}/{{apiVersion}}/income-verification",
+              "raw": "{{baseUrl}}/{{incomeAdapter}}/{{apiVersion}}/income-verification",
               "host": ["{{baseUrl}}"],
-              "path": ["{{apiVersion}}", "income-verification"]
+              "path": ["{{incomeAdapter}}", "{{apiVersion}}", "income-verification"]
             }
           },
           "event": [
@@ -883,9 +890,9 @@
               }
             },
             "url": {
-              "raw": "{{baseUrl}}/{{apiVersion}}/income-verification",
+              "raw": "{{baseUrl}}/{{incomeAdapter}}/{{apiVersion}}/income-verification",
               "host": ["{{baseUrl}}"],
-              "path": ["{{apiVersion}}", "income-verification"]
+              "path": ["{{incomeAdapter}}", "{{apiVersion}}", "income-verification"]
             }
           },
           "event": [
