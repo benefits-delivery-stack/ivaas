@@ -488,10 +488,10 @@
                   "pm.test('echoes the correlation id', () => {",
                   "  pm.expect(pm.response.headers.get('Correlation-Id')).to.equal(pm.collectionVariables.get('correlationId'));",
                   "});",
-                  "pm.test('returns a verification envelope', () => {",
+                  "pm.test('returns a verification response', () => {",
                   "  const body = pm.response.json();",
                   "  pm.expect(body.verificationId).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);",
-                  "  pm.expect(body.sources).to.be.an('array');",
+                  "  pm.expect(body.sourceId).to.be.a('string');",
                   "});"
                 ]
               }

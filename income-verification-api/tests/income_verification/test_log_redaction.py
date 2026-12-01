@@ -136,13 +136,12 @@ def test_response_fields_are_derived_from_schemas() -> None:
     payload = {
         **metadata,
         "rawIncome": {"unknownVendorField": "SensitiveIncomeValue"},
-        "sources": [{"unknownVendorField": "SensitiveResponseValue"}],
         "lookbackPeriod": {"startDate": "SensitiveLookupValue"},
     }
 
     output = JsonLogFormatter().format(_record("result: %s", payload))
 
-    for value in ("SensitiveIncomeValue", "SensitiveResponseValue", "SensitiveLookupValue"):
+    for value in ("SensitiveIncomeValue", "SensitiveLookupValue"):
         assert value not in output
     for value in metadata.values():
         assert value in output

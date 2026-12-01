@@ -117,9 +117,9 @@ def test_accepts_verification_request(client: Client) -> None:
     assert response.headers["Correlation-Id"] == CORRELATION_ID
     body = response.json()
     assert UUID(body["verificationId"]).version == 4
-    [source] = body["sources"]
-    assert datetime.fromisoformat(source.pop("retrievedAt")).tzinfo is not None
-    assert source == {"sourceId": ExampleAdapter.source_id, "status": "OK", "rawIncome": {}}
+    assert datetime.fromisoformat(body.pop("retrievedAt")).tzinfo is not None
+    body.pop("verificationId")
+    assert body == {"sourceId": ExampleAdapter.source_id, "status": "OK", "rawIncome": {}}
     logger.info.assert_called_once_with(
         "income verification request accepted",
         extra={
@@ -138,10 +138,10 @@ def test_adapter_failure_is_reported_as_the_source_status(
     response = post_verification(client, valid_request())
 
     assert response.status_code == 200
-    [source] = response.json()["sources"]
-    assert source["status"] == "NO_DATA"
-    assert source["retrievedAt"] is None
-    assert source["rawIncome"] is None
+    body = response.json()
+    assert body["status"] == "NO_DATA"
+    assert body["retrievedAt"] is None
+    assert body["rawIncome"] is None
 
 
 def test_accepts_full_ssn_instead_of_last_four(client: Client) -> None:

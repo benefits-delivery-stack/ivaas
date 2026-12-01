@@ -4,7 +4,7 @@ Adapters catch vendor errors (HTTP client errors, datasource API errors) and
 re-raise these. Application code only ever catches these contract types.
 
 Each class declares the API's per-source `status` it maps to (see
-docs/api/open-api-spec.yaml, `SourceResult.status`). The application reports
+docs/api/open-api-spec.yaml, `VerificationResponse.status`). The application reports
 that status; an adapter that records outcomes at its datasource writes the same one.
 """
 

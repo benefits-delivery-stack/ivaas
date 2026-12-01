@@ -267,25 +267,35 @@ components:
     VerificationResponse:
       type: object
       description: |
-        A verification attempt and, once terminal, its result.
+        A verification attempt and its result from one income source.
 
-        The envelope is stable and specified; the income payload it carries is not yet
-        defined. Clients should be written against the envelope.
-      required: [verificationId]
+        The response fields are stable and specified; the income payload it carries is
+        source-specific.
+      required: [verificationId, sourceId, status, retrievedAt, rawIncome]
       properties:
         verificationId:
           $ref: "#/components/schemas/VerificationId"
-        sources:
-          type: array
+        sourceId:
+          type: string
+          minLength: 1
+          description: Identifier declared by the income source adapter.
+        status:
+          type: string
+          enum: [OK, NO_DATA, UNAVAILABLE, ERROR]
+        retrievedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When this service obtained the data. An instant, or null without data.
+        rawIncome:
           description: |
-            One entry per source consulted, each carrying that source's provenance and the
-            income it returned. Populated even when a source failed or returned nothing.
+            The raw income this source reported, as returned by the adapter.
 
-            Partial success is normal with multiple sources, so this is not an optional
-            diagnostic. Eligibility determinations get appealed, and answering "where did
-            this figure come from, and as of when was it true" is an audit obligation.
-          items:
-            $ref: "#/components/schemas/SourceResult"
+            Shape and contents are adapter-specific; IVaaS passes them through unchanged.
+
+            Null unless `status` is `OK`.
+          anyOf:
+            - $ref: "#/components/schemas/RawIncome"
+            - type: "null"
 
     VerificationId:
       type: string
@@ -315,32 +325,6 @@ components:
           type: string
           description: |
             Used to verify that the intended environment was reached
-
-    SourceResult:
-      type: object
-      description: |
-        Returned income data from a specific data source.
-      required: [sourceId, status, retrievedAt]
-      properties:
-        sourceId:
-          type: string
-          minLength: 1
-          description: Identifier declared by the income source adapter.
-        status:
-          type: string
-          enum: [OK, NO_DATA, UNAVAILABLE, ERROR]
-        retrievedAt:
-          type: string
-          format: date-time
-          description: When this service obtained the data. An instant.
-        rawIncome:
-          description: |
-            The raw income this source reported, as returned by the adapter.
-
-            Shape and contents are adapter-specific; IVaaS passes them through unchanged.
-
-            Null unless `status` is `OK`.
-          $ref: "#/components/schemas/RawIncome"
 
     RawIncome:
       type: object

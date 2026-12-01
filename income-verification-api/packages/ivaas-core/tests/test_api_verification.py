@@ -17,7 +17,7 @@ from ivaas_core import (
     VerificationContext,
     VerificationRequest,
 )
-from ivaas_core.api import LogField, SourceResult, invoke_income_source
+from ivaas_core.api import LogField, VerificationResponse, invoke_income_source
 from ivaas_core.resilience import Resilience
 
 
@@ -58,7 +58,7 @@ def _invoke(
     context: VerificationContext,
     *,
     resilience: Resilience | None = None,
-) -> SourceResult:
+) -> VerificationResponse:
     return invoke_income_source(
         "scripted_adapter",
         adapter.source_id,
@@ -79,7 +79,8 @@ def test_without_policies_calls_source_once(
     expected = _source_income()
     adapter = ScriptedAdapter([expected])
 
-    assert _invoke(adapter, verification_request, verification_context) == SourceResult(
+    assert _invoke(adapter, verification_request, verification_context) == VerificationResponse(
+        verification_id=verification_context.verification_id,
         source_id=adapter.source_id,
         status=SourceStatus.OK,
         retrieved_at=expected.retrieved_at,
@@ -119,7 +120,8 @@ def test_contract_exception_becomes_the_source_status(
 
     result = _invoke(adapter, verification_request, verification_context)
 
-    assert result == SourceResult(
+    assert result == VerificationResponse(
+        verification_id=verification_context.verification_id,
         source_id=adapter.source_id,
         status=status,
         retrieved_at=None,

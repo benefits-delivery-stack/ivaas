@@ -39,7 +39,6 @@ __all__ = [
     "ERROR_RESPONSE_MODELS",
     "CorrelationId",
     "Error",
-    "SourceResult",
     "VerificationRequest",
     "VerificationRequestEnvelope",
     "VerificationResponse",
@@ -189,11 +188,12 @@ class VerificationRequest(_ApiSchema):
         )
 
 
-class SourceResult(_ApiSchema):
-    """What one income source reported for the verification."""
+class VerificationResponse(_ApiSchema):
+    """The result reported by one income source for a verification."""
 
     model_config = ConfigDict(validate_by_name=True)
 
+    verification_id: UUID
     source_id: str = Field(
         min_length=1,
         description="Identifier declared by the income source adapter.",
@@ -213,13 +213,6 @@ class SourceResult(_ApiSchema):
             "The raw income the source reported, as returned by its adapter. Shape and contents "
             "are adapter-specific; IVaaS passes them through unchanged. Null unless status is OK."
         ),
-    )
-
-
-class VerificationResponse(_ApiSchema):
-    verification_id: UUID
-    sources: list[SourceResult] = Field(
-        description="One result per income source consulted for this verification.",
     )
 
 
@@ -336,7 +329,7 @@ def invoke_income_source(
     resilience: Resilience,
     request: CoreVerificationRequest,
     context: VerificationContext,
-) -> SourceResult:
+) -> VerificationResponse:
     """Invoke one source through its resilience policy and map its result to the API contract."""
     logger.info(
         "Adapter '%s' invoked to handle request",
@@ -359,7 +352,8 @@ def invoke_income_source(
                 LogField.SOURCE_ID.value: source_id,
             },
         )
-        return SourceResult(
+        return VerificationResponse(
+            verification_id=context.verification_id,
             source_id=source_id,
             status=error.status,
             retrieved_at=None,
@@ -374,7 +368,8 @@ def invoke_income_source(
             LogField.SOURCE_ID.value: source_id,
         },
     )
-    return SourceResult(
+    return VerificationResponse(
+        verification_id=context.verification_id,
         source_id=source_id,
         status=SourceStatus.OK,
         retrieved_at=income.retrieved_at,

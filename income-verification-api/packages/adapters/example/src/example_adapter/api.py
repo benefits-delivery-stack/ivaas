@@ -77,17 +77,11 @@ def income_verification(
     )
 
     configuration = cast(ExampleAdapterConfig, apps.get_app_config("example_adapter"))
-    result = invoke_income_source(
+    return invoke_income_source(
         configuration.name,
         configuration.adapter.source_id,
         configuration.adapter.verify,
         configuration.resilience,
         envelope.request,
         envelope.context,
-    )
-    return VerificationResponse.model_validate(
-        {
-            "verificationId": envelope.context.verification_id,
-            "sources": [result],
-        }
     )

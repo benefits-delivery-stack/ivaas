@@ -39,7 +39,7 @@ paths and URL version while shared request and response schemas come from `ivaas
 
 #### Source-Specific Data
 
-IVaaS owns the `SourceResult` envelope defined in the [OpenAPI specification](open-api-spec.yaml), but `rawIncome` is consumer-visible, source-specific data produced by an adapter. Its structure may differ between sources and is not independently versioned by the Consumer API URL.
+IVaaS owns the `VerificationResponse` fields defined in the [OpenAPI specification](open-api-spec.yaml), but `rawIncome` is consumer-visible, source-specific data produced by an adapter. Its structure may differ between sources and is not independently versioned by the Consumer API URL.
 
 Programs should:
 
