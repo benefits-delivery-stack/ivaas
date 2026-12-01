@@ -5,8 +5,6 @@
 >
 > Error cases can be added with `option` and/or `break`, but will significantly impact readability at this stage.
 
-API request details can be found in the [open-api-spec.yaml](./open-api-spec.yaml)
-
 ## Program Client Onboarding
 
 ```mermaid
