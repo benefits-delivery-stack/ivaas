@@ -136,11 +136,11 @@ The inherited default runs only the shared E2E file. To also run the adapter tes
 
 ### Test Environment
 
-Run one test suite against the deployed income-verification API, covering every adapter the deployment is configured to invoke. A single test runner executes the scenarios for all adapters:
+Run the test suite against the deployment once for each verification adapter, setting `E2E_ADAPTER` for that run:
 
 1. After the candidate deployment is ready in the test environment, run the test suite from a connected CI runner or a single test container.
-2. Configure the runner with the API URL, credentials, and expected program/environment. Supply approved request fixtures and expected source-level outcomes for each scenario. A single request may cover multiple adapters; use separate test cases within the same run when adapters need different test subjects or lookback periods.
-3. Execute the shared E2E tests and broader verification scenarios against the same deployment. For each scenario, assert exactly one result for every expected `sourceId` and check its status and payload. Verify that the returned set of sources matches the configured orchestration for that request.
+2. Configure the runner with the API URL, credentials, adapter name, and expected program/environment. Supply approved request fixtures and expected source-level outcomes for each scenario. Use separate test cases when scenarios need different test subjects or lookback periods.
+3. Execute the shared E2E tests and broader verification scenarios against the same deployment. For each scenario, assert exactly one result for every expected `sourceId` and check its status and payload.
 4. Require all scenarios to pass before promotion, with verification coverage for every adapter. Connectivity checks alone or a skipped no-income case do not establish adapter coverage.
 
 Use approved test subjects with known results and cover:
