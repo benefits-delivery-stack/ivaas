@@ -71,19 +71,15 @@ Privately hosted adapter code _will_ complicate build pipelines and development 
 ### Registration and configuration
 
 Enabled adapters join Django's application registry and expose their own URL configuration.
-Adapters still served by the central income-verification endpoint use the temporary `class`
-declaration described below.
 
 #### Best practices
 
 Adapters may share authentication, error handling, request context, and logging fields through the
-published `ivaas_core.api` module, and resilience through `ivaas_core.resilience`. Configuration is
-validated during Django startup, so that validation should remain cheap and offline. App-owned
-endpoints validate their own configuration; the central registry validates temporary `class`
-declarations.
+published `ivaas_core.api` module, and resilience through `ivaas_core.resilience`. Each adapter
+validates its own configuration in its app's `ready()`, so that validation should remain cheap and offline.
 
-[//]: # (TODO: update docs after example adapter refactor)
-The [example adapter](../../income-verification-api/packages/adapters/example) ...TODO...
+The [example adapter](../../income-verification-api/packages/adapters/example) shows a minimal
+app-owned income-verification API using `ivaas_core.api` and `ivaas_core.resilience`.
 The [example webhook adapter](../../income-verification-api/packages/adapters/example-webhook) shows a
 complete app-owned API with program-facing and inbound routes.
 
@@ -106,8 +102,8 @@ On application startup, IVaaS adds each enabled adapter to Django's application 
 its `urls` module under `/api/`, and routes its package logs through the structured application
 handler.
 
-Adapters with endpoints own their routes below `/api/`, following
-`/api/<adapter>/<version>/<route>`. Adapter versions do not follow `API_VERSION`.
+Each enabled adapter provides a `urls` module included under `/api/`. By convention, adapter routes
+follow `/api/<adapter>/<version>/<route>`, but adapters own their paths and versioning.
 
 #### Configuration
 
@@ -118,7 +114,6 @@ Values that vary by environment should come from environment variables, followin
 ```python
 ADAPTERS = {
     "example_adapter": {
-        "class": "example_adapter.ExampleAdapter",
         "enabled": env.bool("EXAMPLE_ADAPTER_ENABLED", default=False),
         "config": {
             "timeout_seconds": env.int("EXAMPLE_TIMEOUT_SECONDS", default=5),
@@ -147,32 +142,13 @@ ADAPTERS = {
 
 `enabled` is a universal setting key. Each adapter defines and validates the rest of its configuration.
 
-##### `class`
-
-[//]: # (TODO: Once removed, remove these docs)
-Temporary compatibility for adapters still served by the central income-verification endpoint.
-The class must implement
-[`IncomeSourceAdapter`](../../income-verification-api/packages/ivaas-core/src/ivaas_core/adapter.py)
-and must be importable from the installed package. App-owned endpoints omit this key.
-
-This key goes away with the central endpoint and its registry.
-
 ##### `enabled`
 
 Whether IVaaS loads the adapter. Disabled adapters are not imported and do not require secrets.
 
-[//]: # (TODO: Once removed, remove this note)
-Temporary `class` entries still validate their retry and breaker policies while disabled.
-
 ##### `config`
 
 Adapter-owned settings. IVaaS treats these as opaque.
-
-[//]: # (TODO: Once removed, remove this note)
-For a temporary `class` entry, the
-central registry passes these values to the adapter constructor as keyword arguments.
-For those entries, a `None` value means a required environment variable was not set; IVaaS refuses
-to start when that adapter is enabled.
 
 ##### `retry_policy`
 
