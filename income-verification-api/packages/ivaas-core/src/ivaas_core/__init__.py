@@ -23,7 +23,6 @@ from ivaas_core.models import (
     SourceIncome,
     SourceStatus,
     VerificationContext,
-    VerificationRequest,
 )
 
 __all__ = [
@@ -42,5 +41,4 @@ __all__ = [
     "SourceUnavailable",
     "SubjectNotFound",
     "VerificationContext",
-    "VerificationRequest",
 ]

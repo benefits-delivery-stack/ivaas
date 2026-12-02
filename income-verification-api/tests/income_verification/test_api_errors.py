@@ -9,12 +9,14 @@ from unittest.mock import patch
 import pytest
 from django.http import HttpRequest, HttpResponse
 from django.test import RequestFactory
+from example_adapter import ExampleAdapter
+from example_adapter.schemas import VerificationRequest
+from ivaas_core import VerificationContext
 from ivaas_core.api import (
     ERRORS,
     ErrorCode,
     RequestContextFilter,
     RequestContextMiddleware,
-    VerificationRequest,
     register_exception_handlers,
 )
 from ninja import NinjaAPI
@@ -101,62 +103,18 @@ def _dispatch_validation_errors(errors: list[dict[str, Any]]) -> HttpResponse:
     return _dispatch_exception(NinjaValidationError(errors))
 
 
-def _valid_verification_request(*, first_name: str = "Test") -> VerificationRequest:
-    return VerificationRequest.model_validate(
+def _exception_from_adapter[ErrorT: Exception](
+    error: ErrorT, context: VerificationContext
+) -> ErrorT:
+    payload = VerificationRequest.model_validate(
         {
-            "applicationId": "TEST-APPLICATION-001",
-            "firstName": first_name,
-            "lastName": "Applicant",
-            "last4Ssn": "0000",
-            "lookbackPeriod": {
-                "startDate": "2026-01-01",
-                "endDate": "2026-06-30",
-            },
+            "ssn": "000000000",
+            "lookbackPeriod": {"startDate": "2026-01-01", "endDate": "2026-06-30"},
         }
     )
-
-
-def _runtime_error_from_core_request(
-    payload: VerificationRequest,
-    *,
-    message: str,
-) -> RuntimeError:
-    def raise_unexpected_error(*args: object, **kwargs: object) -> None:
-        del args, kwargs
-        raise RuntimeError(message)
-
-    with (
-        patch(
-            "ivaas_core.api.verification.CoreVerificationRequest",
-            side_effect=raise_unexpected_error,
-        ),
-        pytest.raises(RuntimeError) as caught,
-    ):
-        payload.to_envelope(CORRELATION_ID, program_id="TEST_PROGRAM")
-
-    return caught.value
-
-
-def _http_error_from_core_request(
-    payload: VerificationRequest,
-    *,
-    status_code: int,
-    message: str,
-) -> HttpError:
-    def raise_http_error(*args: object, **kwargs: object) -> None:
-        del args, kwargs
-        raise HttpError(status_code, message)
-
-    with (
-        patch(
-            "ivaas_core.api.verification.CoreVerificationRequest",
-            side_effect=raise_http_error,
-        ),
-        pytest.raises(HttpError) as caught,
-    ):
-        payload.to_envelope(CORRELATION_ID, program_id="TEST_PROGRAM")
-
-    return caught.value
+    with patch.object(ExampleAdapter, "verify", side_effect=error), pytest.raises(type(error)):
+        ExampleAdapter().verify_with_resilience(payload, context)
+    return error
 
 
 def test_json_formatter_discards_exception_text_and_raw_stack_info(
@@ -214,15 +172,10 @@ def test_unexpected_exception_returns_and_logs_controlled_internal_error(
 
 
 def test_unexpected_exception_logs_safe_innermost_qualified_origin(
-    captured_api_error_logs: StringIO,
+    captured_api_error_logs: StringIO, verification_context: VerificationContext
 ) -> None:
     exception_sentinel = "SECRET-SSN-123-45-6789"
-    request_sentinel = "SECRET-REQUEST-NAME"
-    payload = _valid_verification_request(first_name=request_sentinel)
-    exc = _runtime_error_from_core_request(
-        payload,
-        message=exception_sentinel,
-    )
+    exc = _exception_from_adapter(RuntimeError(exception_sentinel), verification_context)
 
     response = _dispatch_exception(exc)
 
@@ -234,15 +187,13 @@ def test_unexpected_exception_logs_safe_innermost_qualified_origin(
     serialized = captured_api_error_logs.getvalue()
     record = json.loads(serialized)
     assert record["exception.type"] == "builtins.RuntimeError"
-    assert record["exception.origin.module"] == "ivaas_core.api.verification"
-    assert record["exception.origin.function"] == "VerificationRequest._to_core_request"
+    assert record["exception.origin.module"] == "ivaas_core.adapter"
+    assert record["exception.origin.function"] == "IncomeSourceAdapter.verify_with_resilience"
     assert isinstance(record["exception.origin.line"], int)
     assert exception_sentinel not in serialized
-    assert request_sentinel not in serialized
     assert "Traceback" not in serialized
     assert ".py" not in serialized
     assert "raise RuntimeError" not in serialized
-    assert "CoreVerificationRequest(" not in serialized
 
 
 @pytest.mark.parametrize(
@@ -295,13 +246,10 @@ def test_http_errors_use_the_stable_error_contract(
 
 def test_non_internal_http_error_does_not_log_exception_diagnostics(
     captured_api_error_logs: StringIO,
+    verification_context: VerificationContext,
 ) -> None:
     sentinel = "SECRET-NON-INTERNAL-HTTP-ERROR"
-    exc = _http_error_from_core_request(
-        _valid_verification_request(),
-        status_code=HTTPStatus.BAD_REQUEST,
-        message=sentinel,
-    )
+    exc = _exception_from_adapter(HttpError(HTTPStatus.BAD_REQUEST, sentinel), verification_context)
 
     response = _dispatch_exception(exc)
 
@@ -322,13 +270,10 @@ def test_non_internal_http_error_does_not_log_exception_diagnostics(
 def test_internal_http_errors_log_safe_structural_diagnostics(
     captured_api_error_logs: StringIO,
     status_code: HTTPStatus,
+    verification_context: VerificationContext,
 ) -> None:
     sentinel = f"SECRET-HTTP-ERROR-{status_code}"
-    exc = _http_error_from_core_request(
-        _valid_verification_request(),
-        status_code=status_code,
-        message=sentinel,
-    )
+    exc = _exception_from_adapter(HttpError(status_code, sentinel), verification_context)
 
     response = _dispatch_exception(exc)
 
@@ -337,8 +282,8 @@ def test_internal_http_errors_log_safe_structural_diagnostics(
     serialized = captured_api_error_logs.getvalue()
     record = json.loads(serialized)
     assert record["exception.type"] == f"{HttpError.__module__}.{HttpError.__qualname__}"
-    assert record["exception.origin.module"] == "ivaas_core.api.verification"
-    assert record["exception.origin.function"] == "VerificationRequest._to_core_request"
+    assert record["exception.origin.module"] == "ivaas_core.adapter"
+    assert record["exception.origin.function"] == "IncomeSourceAdapter.verify_with_resilience"
     assert isinstance(record["exception.origin.line"], int)
     assert sentinel not in response.content.decode()
     assert sentinel not in serialized

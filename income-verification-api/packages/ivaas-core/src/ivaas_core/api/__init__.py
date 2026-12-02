@@ -28,18 +28,16 @@ from ivaas_core.api.request_context import (
     LogField,
     RequestContextFilter,
     RequestContextMiddleware,
-    set_verification_log_context,
+    set_application_id,
+    set_verification_id,
     set_webhook_request_id,
 )
 from ivaas_core.api.verification import (
     ERROR_RESPONSE_MODELS,
     CorrelationId,
     Error,
-    VerificationRequest,
-    VerificationRequestEnvelope,
     VerificationResponse,
     get_oauth2_openapi_security_requirement,
-    invoke_income_source,
     openapi_responses,
 )
 
@@ -61,15 +59,13 @@ __all__ = [
     "ProgramOAuth2ClientCredentials",
     "RequestContextFilter",
     "RequestContextMiddleware",
-    "VerificationRequest",
-    "VerificationRequestEnvelope",
     "VerificationResponse",
     "get_api_authentication",
     "get_authenticated_program",
     "get_oauth2_openapi_security_requirement",
-    "invoke_income_source",
     "openapi_responses",
     "register_exception_handlers",
-    "set_verification_log_context",
+    "set_application_id",
+    "set_verification_id",
     "set_webhook_request_id",
 ]

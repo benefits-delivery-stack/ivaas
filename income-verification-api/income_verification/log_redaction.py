@@ -11,7 +11,6 @@ from functools import cache
 from typing import cast
 
 from ivaas_core import SourceIncome
-from ivaas_core import VerificationRequest as CoreVerificationRequest
 from ivaas_core.api import LogField
 from loggingredactor import RedactingFilter
 from loggingredactor.common_pii_filters import EMAIL, PHONE, PII_KEYS
@@ -51,6 +50,11 @@ _SENSITIVE_LOG_KEYS = frozenset(
     _normalized_log_key(key)
     for key in (
         *PII_KEYS,
+        "firstName",
+        "lastName",
+        "ssn",
+        "last4Ssn",
+        "lookbackPeriod",
         "request",
         "response",
         "requestPayload",
@@ -89,15 +93,13 @@ def _sensitive_model_keys(model: type) -> frozenset[str]:
 @cache
 def _sensitive_message_keys() -> frozenset[str]:
     # Load API schemas after Django settings have initialized logging.
-    from ivaas_core.api import VerificationRequest, VerificationResponse
+    from ivaas_core.api import VerificationResponse
 
     return _SENSITIVE_LOG_KEYS.union(
         *(
             _sensitive_model_keys(model)
             for model in (
-                CoreVerificationRequest,
                 SourceIncome,
-                VerificationRequest,
                 VerificationResponse,
             )
         )

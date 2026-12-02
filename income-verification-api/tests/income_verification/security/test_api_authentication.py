@@ -58,10 +58,7 @@ def _authenticated_headers(**headers: str) -> dict[str, str]:
 
 def _valid_request() -> dict[str, object]:
     return {
-        "applicationId": "APP-AUTH-TEST",
-        "firstName": "Test",
-        "lastName": "Applicant",
-        "last4Ssn": "1234",
+        "ssn": "000000000",
         "lookbackPeriod": {"startDate": "2026-01-01", "endDate": "2026-06-30"},
     }
 

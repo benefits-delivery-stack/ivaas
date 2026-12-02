@@ -15,13 +15,12 @@ from ivaas_core import (
     SourceUnavailable,
     SubjectNotFound,
     VerificationContext,
-    VerificationRequest,
 )
-from ivaas_core.api import LogField, VerificationResponse, invoke_income_source
+from ivaas_core.api import LogField, VerificationResponse
 from ivaas_core.resilience import Resilience
 
 
-class ScriptedAdapter(IncomeSourceAdapter):
+class ScriptedAdapter(IncomeSourceAdapter[str, VerificationContext]):
     """Return or raise configured outcomes in order."""
 
     source_id = "SCRIPTED_1_0"
@@ -30,7 +29,7 @@ class ScriptedAdapter(IncomeSourceAdapter):
         self._outcomes = iter(outcomes)
         self.call_count = 0
 
-    def verify(self, request: VerificationRequest, context: VerificationContext) -> SourceIncome:
+    def verify(self, request: str, context: VerificationContext) -> SourceIncome:
         self.call_count += 1
         outcome = next(self._outcomes)
         if isinstance(outcome, IncomeSourceError):
@@ -52,34 +51,18 @@ def _resilience(*, retry_policy: object = None, circuit_breaker: object = None) 
     )
 
 
-def _invoke(
-    adapter: ScriptedAdapter,
-    request: VerificationRequest,
-    context: VerificationContext,
-    *,
-    resilience: Resilience | None = None,
-) -> VerificationResponse:
-    return invoke_income_source(
-        "scripted_adapter",
-        adapter.source_id,
-        adapter.verify,
-        resilience or _resilience(),
-        request,
-        context,
-    )
-
-
 def test_without_policies_calls_source_once(
-    verification_request: VerificationRequest,
     verification_context: VerificationContext,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     mock_logger = MagicMock()
-    monkeypatch.setattr("ivaas_core.api.verification.logger", mock_logger)
+    monkeypatch.setattr("ivaas_core.adapter.logger", mock_logger)
     expected = _source_income()
     adapter = ScriptedAdapter([expected])
 
-    assert _invoke(adapter, verification_request, verification_context) == VerificationResponse(
+    assert adapter.verify_with_resilience(
+        "test-request", verification_context
+    ) == VerificationResponse(
         verification_id=verification_context.verification_id,
         source_id=adapter.source_id,
         status=SourceStatus.OK,
@@ -110,15 +93,14 @@ def test_contract_exception_becomes_the_source_status(
     error: IncomeSourceError,
     status: SourceStatus,
     level: int,
-    verification_request: VerificationRequest,
     verification_context: VerificationContext,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     mock_logger = MagicMock()
-    monkeypatch.setattr("ivaas_core.api.verification.logger", mock_logger)
+    monkeypatch.setattr("ivaas_core.adapter.logger", mock_logger)
     adapter = ScriptedAdapter([error])
 
-    result = _invoke(adapter, verification_request, verification_context)
+    result = adapter.verify_with_resilience("test-request", verification_context)
 
     assert result == VerificationResponse(
         verification_id=verification_context.verification_id,
@@ -137,7 +119,6 @@ def test_contract_exception_becomes_the_source_status(
 
 
 def test_non_contract_exception_propagates(
-    verification_request: VerificationRequest,
     verification_context: VerificationContext,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -145,11 +126,10 @@ def test_non_contract_exception_propagates(
     monkeypatch.setattr(adapter, "verify", MagicMock(side_effect=RuntimeError("adapter bug")))
 
     with pytest.raises(RuntimeError, match="adapter bug"):
-        _invoke(adapter, verification_request, verification_context)
+        adapter.verify_with_resilience("test-request", verification_context)
 
 
 def test_open_breaker_stops_retry_without_calling_source(
-    verification_request: VerificationRequest,
     verification_context: VerificationContext,
 ) -> None:
     adapter = ScriptedAdapter([SourceUnavailable("failure")])
@@ -162,11 +142,11 @@ def test_open_breaker_stops_retry_without_calling_source(
     )
 
     assert (
-        _invoke(adapter, verification_request, verification_context, resilience=resilience).status
+        adapter.verify_with_resilience("test-request", verification_context, resilience).status
         is SourceStatus.UNAVAILABLE
     )
     assert (
-        _invoke(adapter, verification_request, verification_context, resilience=resilience).status
+        adapter.verify_with_resilience("test-request", verification_context, resilience).status
         is SourceStatus.UNAVAILABLE
     )
     assert adapter.call_count == 1

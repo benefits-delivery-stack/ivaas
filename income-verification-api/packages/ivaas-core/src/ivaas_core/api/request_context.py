@@ -74,12 +74,14 @@ def _update_request_log_context(**changes: str) -> None:
     _request_log_context.set(replace(context, **changes))
 
 
-def set_verification_log_context(application_id: str, verification_id: str) -> None:
-    """Add identifiers that only become available after request validation."""
-    _update_request_log_context(
-        application_id=application_id,
-        verification_id=verification_id,
-    )
+def set_verification_id(verification_id: str) -> None:
+    """Correlate logs for an accepted verification."""
+    _update_request_log_context(verification_id=verification_id)
+
+
+def set_application_id(application_id: str) -> None:
+    """Add the program's application identifier when supplied by an adapter."""
+    _update_request_log_context(application_id=application_id)
 
 
 def set_webhook_request_id(webhook_request_id: str) -> None:

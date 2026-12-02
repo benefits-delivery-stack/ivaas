@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from ivaas_core.api import LogField, VerificationRequest
+from example_adapter.schemas import VerificationRequest
+from ivaas_core.api import LogField
 from pydantic import BaseModel
 
 from income_verification.log_redaction import JsonLogFormatter
@@ -28,12 +29,12 @@ def _record(message: object, *args: object) -> logging.LogRecord:
             "failure: RuntimeError('Source returned HTTP 422')",
         ),
         ("SSN %s%s%s", ("123", "45", "6789"), "SSN [REDACTED]"),
-        ("SSN %09d", (123456789,), "SSN [REDACTED]"),
-        ("SSN %s", ("123456789",), "SSN [REDACTED]"),
-        ("SSN %s", ("123-45-6789",), "SSN [REDACTED]"),
+        ("SSN %09d", (666000000,), "SSN [REDACTED]"),
+        ("SSN %s", ("666000000",), "SSN [REDACTED]"),
+        ("SSN %s", ("000-00-0000",), "SSN [REDACTED]"),
         (
             "failure: %s",
-            (RuntimeError("lookup failed for SSN 123-45-6789"),),
+            (RuntimeError("lookup failed for SSN 000-00-0000"),),
             "failure: lookup failed for SSN [REDACTED]",
         ),
         ("contact %s", ("user@example.com",), "contact [REDACTED]"),
@@ -61,7 +62,7 @@ def test_redacts_nested_known_fields_without_mutating_input(as_message: bool) ->
                 "first_name": "SensitiveGivenName",
                 "LAST-NAME": "SensitiveFamilyName",
                 "last4Ssn": "9876",
-                "ssn": "123456789",
+                "ssn": "666000000",
             }
         ],
         "raw_income": {"unknownVendorField": "SensitiveIncomeValue"},
@@ -76,7 +77,7 @@ def test_redacts_nested_known_fields_without_mutating_input(as_message: bool) ->
         "SensitiveGivenName",
         "SensitiveFamilyName",
         "9876",
-        "123456789",
+        "666000000",
         "SensitiveIncomeValue",
         "SensitivePassword",
     ):
@@ -102,28 +103,18 @@ def test_redacts_named_arguments_and_preserves_context() -> None:
     assert arguments == {"firstName": "SensitiveGivenName", "attempt": 2}
 
 
-@pytest.mark.parametrize(
-    ("identity_key", "identity_value"), [("last4Ssn", "9876"), ("ssn", "123456789")]
-)
-def test_redacts_api_and_core_request_objects(identity_key: str, identity_value: str) -> None:
+def test_redacts_adapter_request_model() -> None:
     request = VerificationRequest.model_validate(
         {
-            "applicationId": "TEST-APPLICATION",
-            "firstName": "SensitiveGivenName",
-            "lastName": "SensitiveFamilyName",
-            identity_key: identity_value,
+            "ssn": "000000000",
             "lookbackPeriod": {"startDate": "2026-01-01", "endDate": "2026-06-30"},
         }
     )
-    envelope = request.to_envelope("test-correlation", program_id="test-program")
-    core_request = envelope.request
 
-    for value in (request, core_request, envelope, {"envelope": [core_request]}):
-        output = JsonLogFormatter().format(_record("request: %s", value))
-        assert "SensitiveGivenName" not in output
-        assert "SensitiveFamilyName" not in output
-        assert identity_value not in output
-        assert "[REDACTED]" in output
+    output = JsonLogFormatter().format(_record("request: %s", request))
+    assert "000000000" not in output
+    assert "2026-01-01" not in output
+    assert "[REDACTED]" in output
 
 
 def test_response_fields_are_derived_from_schemas() -> None:
@@ -167,9 +158,9 @@ def test_unrecognized_model_fields_default_to_sensitive() -> None:
 
 
 def test_incompatible_sensitive_numeric_argument_fails_closed() -> None:
-    output = JsonLogFormatter().format(_record("SSN %(ssn)d", {"ssn": 123456789}))
+    output = JsonLogFormatter().format(_record("SSN %(ssn)d", {"ssn": 666000000}))
 
-    assert "123456789" not in output
+    assert "666000000" not in output
     assert json.loads(output)["message"] == "[REDACTED: log message could not be safely formatted]"
 
 

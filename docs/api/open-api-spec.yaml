@@ -6,7 +6,8 @@ info:
   summary: Colorado's program-facing income verification as a service (IVaaS) API.
   description: |
     **STATUS: DRAFT / DEPRECATED:**
-    * Prefer generated specs at `/api/openapi.json` for the host and at each adapter's own documentation for their adapter API(s).
+    * Prefer the generated IVaaS API spec at `/api/openapi.json` and each adapter's generated spec at `/api/<adapter>/<version>/openapi.json`.
+    * Each adapter defines its own verification request schema. The public example's schema is at `/api/example/v1/openapi.json`.
     * Until retired, any changes to this spec must be accompanied by application changes that will produce equivalent changes to the generated specs.
     * Details needing refinement marked with "TBD".
 
@@ -185,65 +186,6 @@ components:
             $ref: "#/components/schemas/Error"
 
   schemas:
-    # Request
-    VerificationRequest:
-      type: object
-      description: |
-        TBD: Deliberately barebones, as this requires further discovery. Encryption mechanism and decision pending.
-        Additionally, will likely need to reflect a lookback period, etc. All TBD at the time of drafting.
-
-        Data sources differ in what they require, and the sources configured for a program determine which fields are required.
-        If a specific program's requested datasource requires an argument that is not sent, it will result in an error.
-
-        Domain rules: (TBD: enumerate the sourceIds that each field is required by)
-        * Exactly one of `ssn` or `last4Ssn` must be present, depending on the needs of the intended downstream data source.
-      required: [applicationId, firstName, lastName, lookbackPeriod]
-      properties:
-        applicationId:
-          type: string
-          minLength: 1
-          maxLength: 128
-          pattern: '^[\x20-\x7E]+$'
-          description: |
-            The program's own identifier for the claimant's benefits application this verification supports.
-            Recorded for audit purposes and not echoed on the response.
-
-            Opaque to this service. One application may have many verifications over time, so this
-            is not an identifier for a single request.
-
-            Must not carry claimant PII, as it appears in logs.
-        firstName:
-          type: string
-          minLength: 1
-          maxLength: 256
-          pattern: '^[^\x00-\x1F\x7F]+$'
-          description: Claimant's legal first name.
-        lastName:
-          type: string
-          minLength: 1
-          maxLength: 256
-          pattern: '^[^\x00-\x1F\x7F]+$'
-          description: Claimant's legal last name.
-        ssn:
-          type: string
-          pattern: "^[0-9]{9}$"
-          description: |
-            The claimant's full SSN, nine digits, no separators.
-
-            Mutually exclusive with `last4Ssn`.
-        last4Ssn:
-          type: string
-          pattern: "^[0-9]{4}$"
-          description: |
-            Last four digits of the claimant's SSN.
-
-            Mutually exclusive with `ssn`. Required by {TBD SourceIds}
-        lookbackPeriod:
-          $ref: "#/components/schemas/LookbackPeriod"
-      oneOf:
-        - required: [ssn]
-        - required: [last4Ssn]
-
     LookbackPeriod:
       type: object
       description: |
