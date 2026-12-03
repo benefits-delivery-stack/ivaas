@@ -18,6 +18,8 @@ class DpwVmiAdapterConfig(AppConfig):
         webhook_timestamp_max_age_seconds: Maximum allowed age of a webhook timestamp.
         program_timeout_seconds: Outbound program request timeout in seconds.
         s3_inbox_prefix: Optional object-key prefix accepted for managed file delivery.
+        s3_inbox_bucket: Trusted source bucket for managed deliveries.
+        s3_endpoint_url: Optional local S3 emulator URL.
         program: Sole program configured to receive forwarded VMI webhooks.
     """
 
@@ -61,3 +63,14 @@ class DpwVmiAdapterConfig(AppConfig):
                 f"configuration in PROGRAMS; found {len(programs)}."
             )
         self.program: DpwVmiProgram = programs[0]
+        self.s3_inbox_bucket = configuration.get("s3_inbox_bucket", "")
+        self.s3_endpoint_url = configuration.get("s3_endpoint_url", "")
+        if self.program.managed_vmi_file_delivery_enabled and (
+            not isinstance(self.s3_inbox_bucket, str) or not self.s3_inbox_bucket
+        ):
+            raise ImproperlyConfigured(
+                "DPW VMI S3 inbox bucket must be a non-empty string "
+                "when managed delivery is enabled."
+            )
+        if not isinstance(self.s3_endpoint_url, str):
+            raise ImproperlyConfigured("DPW VMI S3 endpoint URL must be a string.")
