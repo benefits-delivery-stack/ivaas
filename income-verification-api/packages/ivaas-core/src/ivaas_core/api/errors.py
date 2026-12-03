@@ -24,6 +24,13 @@ from ivaas_core.api.error_codes import (
     RequestValidationErrorDefinition,
 )
 from ivaas_core.api.request_context import LogField, get_correlation_id
+from ivaas_core.exceptions import (
+    IncomeSourceError,
+    SourceResponseInvalid,
+    SourceTimeout,
+    SourceUnavailable,
+    UnsupportedLookbackPeriod,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -98,9 +105,7 @@ def _unexpected_exception_diagnostics(exc: Exception) -> dict[LogField, object]:
 
 def _validation_reason(error_type: object) -> ValidationReason:
     """Translate a framework validation type to a stable IVaaS reason."""
-    if isinstance(error_type, str) and (
-        error_type == "missing" or error_type == ErrorCode.MISSING_IDENTITY_IDENTIFIER.value
-    ):
+    if isinstance(error_type, str) and error_type == "missing":
         return ValidationReason.MISSING
     return ValidationReason.INVALID
 
@@ -346,4 +351,29 @@ def register_exception_handlers(api: NinjaAPI) -> None:
             ErrorCode.INTERNAL_ERROR,
             error_type="internal_error",
             exception_diagnostics=_unexpected_exception_diagnostics(exc),
+        )
+
+    @api.exception_handler(IncomeSourceError)
+    def income_source_error(request: HttpRequest, exc: IncomeSourceError) -> HttpResponse:
+        match exc:
+            case UnsupportedLookbackPeriod():
+                code = ErrorCode.INVALID_LOOKBACK_PERIOD
+            case SourceResponseInvalid():
+                code = ErrorCode.INVALID_SOURCE_RESPONSE
+            case SourceUnavailable():
+                code = ErrorCode.SOURCE_UNAVAILABLE
+            case SourceTimeout():
+                code = ErrorCode.SOURCE_TIMEOUT
+            case _:
+                code = ErrorCode.INTERNAL_ERROR
+        return _error_response(
+            api,
+            request,
+            code,
+            error_type="income_source_error",
+            exception_diagnostics=(
+                _unexpected_exception_diagnostics(exc)
+                if code is ErrorCode.INTERNAL_ERROR
+                else {LogField.EXCEPTION_TYPE: type(exc).__name__}
+            ),
         )

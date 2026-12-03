@@ -1,6 +1,5 @@
 """Tests for shared income-source invocation behavior."""
 
-import logging
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
@@ -79,43 +78,39 @@ def test_without_policies_calls_source_once(
     ]
 
 
-@pytest.mark.parametrize(
-    ("error", "status", "level"),
-    [
-        (SubjectNotFound("no records"), SourceStatus.NO_DATA, logging.INFO),
-        (SourceTimeout("timed out"), SourceStatus.UNAVAILABLE, logging.ERROR),
-        (SourceUnavailable("refused"), SourceStatus.UNAVAILABLE, logging.ERROR),
-        (SourceResponseInvalid("unparseable"), SourceStatus.ERROR, logging.ERROR),
-        (IncomeSourceError("other"), SourceStatus.ERROR, logging.ERROR),
-    ],
-)
-def test_contract_exception_becomes_the_source_status(
-    error: IncomeSourceError,
-    status: SourceStatus,
-    level: int,
+def test_completed_lookup_without_data_returns_success(
     verification_context: VerificationContext,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    mock_logger = MagicMock()
-    monkeypatch.setattr("ivaas_core.adapter.logger", mock_logger)
-    adapter = ScriptedAdapter([error])
+    adapter = ScriptedAdapter([SubjectNotFound("no records")])
 
-    result = adapter.verify_with_resilience("test-request", verification_context)
-
-    assert result == VerificationResponse(
+    assert adapter.verify_with_resilience(
+        "test-request", verification_context
+    ) == VerificationResponse(
         verification_id=verification_context.verification_id,
         source_id=adapter.source_id,
-        status=status,
+        status=SourceStatus.NO_DATA,
         retrieved_at=None,
         raw_income=None,
     )
     assert adapter.call_count == 1
-    mock_logger.log.assert_called_once()
-    assert mock_logger.log.call_args.args[0] == level
-    assert (
-        mock_logger.log.call_args.kwargs["extra"][LogField.EVENT_NAME.value]
-        == "income_verification.source.completed"
-    )
+
+
+@pytest.mark.parametrize(
+    "failure_type",
+    [SourceTimeout, SourceUnavailable, SourceResponseInvalid, IncomeSourceError],
+)
+def test_source_failure_propagates(
+    failure_type: type[IncomeSourceError],
+    verification_context: VerificationContext,
+) -> None:
+    failure = failure_type("source failure")
+    adapter = ScriptedAdapter([failure])
+
+    with pytest.raises(failure_type) as exc_info:
+        adapter.verify_with_resilience("test-request", verification_context)
+
+    assert exc_info.value is failure
+    assert adapter.call_count == 1
 
 
 def test_non_contract_exception_propagates(
@@ -141,12 +136,7 @@ def test_open_breaker_stops_retry_without_calling_source(
         circuit_breaker={"failure_threshold": 1, "reset_timeout_seconds": 30},
     )
 
-    assert (
-        adapter.verify_with_resilience("test-request", verification_context, resilience).status
-        is SourceStatus.UNAVAILABLE
-    )
-    assert (
-        adapter.verify_with_resilience("test-request", verification_context, resilience).status
-        is SourceStatus.UNAVAILABLE
-    )
+    for _ in range(2):
+        with pytest.raises(SourceUnavailable):
+            adapter.verify_with_resilience("test-request", verification_context, resilience)
     assert adapter.call_count == 1

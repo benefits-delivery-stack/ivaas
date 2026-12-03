@@ -3,9 +3,8 @@
 Adapters catch vendor errors (HTTP client errors, datasource API errors) and
 re-raise these. Application code only ever catches these contract types.
 
-Each class declares the API's per-source `status` it maps to (see
-docs/api/open-api-spec.yaml, `VerificationResponse.status`). The application reports
-that status; an adapter that records outcomes at its datasource writes the same one.
+Each class declares a source outcome for adapter telemetry and auditing.
+The program-facing API maps failures to HTTP error responses.
 """
 
 from typing import ClassVar
@@ -37,6 +36,10 @@ class SourceResponseInvalid(IncomeSourceError):
     Raise instead of letting vendor parsing errors escape, so the message
     can be sanitized at the point where the raw payload is still in hand.
     """
+
+
+class UnsupportedLookbackPeriod(IncomeSourceError):
+    """The requested lookback period falls outside the source's supported window."""
 
 
 class SubjectNotFound(IncomeSourceError):

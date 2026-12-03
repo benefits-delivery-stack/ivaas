@@ -209,7 +209,7 @@ components:
     VerificationResponse:
       type: object
       description: |
-        A verification attempt and its result from one income source.
+        A completed verification and its result from one income source.
 
         The response fields are stable and specified; the income payload it carries is
         source-specific.
@@ -223,7 +223,7 @@ components:
           description: Identifier declared by the income source adapter.
         status:
           type: string
-          enum: [OK, NO_DATA, UNAVAILABLE, ERROR]
+          enum: [OK, NO_DATA]
         retrievedAt:
           type: [string, "null"]
           format: date-time
@@ -289,13 +289,7 @@ components:
       properties:
         code:
           type: string
-          description: |
-            Enumerated identifier. This is what program client applications branch on.
-
-            TBD: the set of codes is not yet defined. It will become a closed `enum` once it is.
-
-            Programs must tolerate codes they do not recognise rather than hard-failing,
-            so that codes can be added without breaking existing integrations.
+          description: Stable machine-readable error code. Refer to each adapter's OpenAPI document for its list of codes.
         message:
           type: string
           description: |

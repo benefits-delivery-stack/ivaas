@@ -11,6 +11,7 @@ from ivaas_core.api import (
     CORRELATION_ID_HEADER_NAME,
     ERROR_RESPONSE_MODELS,
     CorrelationId,
+    Error,
     LogField,
     VerificationResponse,
     get_api_authentication,
@@ -45,13 +46,15 @@ register_exception_handlers(api)
     response={
         200: VerificationResponse,
         **ERROR_RESPONSE_MODELS,
+        502: Error,
+        504: Error,
     },
     summary="Verify an individual's income through the example adapter.",
     description="Creates an example verification, returning its result in the same exchange.",
     by_alias=True,
     openapi_extra={
         "security": get_oauth2_openapi_security_requirement(),
-        "responses": openapi_responses("Verification completed."),
+        "responses": openapi_responses("Verification completed.", include_source_errors=True),
     },
 )
 def income_verification(

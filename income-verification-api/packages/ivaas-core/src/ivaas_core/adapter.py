@@ -6,7 +6,7 @@ import logging
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, ClassVar
 
-from ivaas_core.exceptions import IncomeSourceError
+from ivaas_core.exceptions import IncomeSourceError, SubjectNotFound, UnsupportedLookbackPeriod
 from ivaas_core.models import SourceIncome, SourceStatus, VerificationContext
 
 if TYPE_CHECKING:
@@ -37,7 +37,7 @@ class IncomeSourceAdapter[RequestT, ContextT: VerificationContext](ABC):
     ) -> VerificationResponse:
         """Run the lookup with optional policies and return the shared API response.
 
-        Unexpected exceptions propagate to the endpoint's error handler.
+        A completed lookup with no data returns NO_DATA. Failures propagate to the endpoint.
         """
         from ivaas_core.api import LogField, VerificationResponse
 
@@ -58,8 +58,11 @@ class IncomeSourceAdapter[RequestT, ContextT: VerificationContext](ABC):
                 else self.verify(request, context)
             )
         except IncomeSourceError as error:
+            if isinstance(error, UnsupportedLookbackPeriod):
+                # The endpoint logs this as a request rejection.
+                raise
             logger.log(
-                logging.INFO if error.status is SourceStatus.NO_DATA else logging.ERROR,
+                logging.INFO if isinstance(error, SubjectNotFound) else logging.ERROR,
                 "income source adapter %r completed without returning income data",
                 name,
                 extra={
@@ -68,10 +71,12 @@ class IncomeSourceAdapter[RequestT, ContextT: VerificationContext](ABC):
                     LogField.SOURCE_ID.value: source_id,
                 },
             )
+            if not isinstance(error, SubjectNotFound):
+                raise
             return VerificationResponse(
                 verification_id=context.verification_id,
                 source_id=source_id,
-                status=error.status,
+                status=SourceStatus.NO_DATA,
                 retrieved_at=None,
                 raw_income=None,
             )

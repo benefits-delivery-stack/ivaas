@@ -27,12 +27,7 @@ class LookbackPeriod:
 
 
 class SourceStatus(StrEnum):
-    """The outcome of one datasource lookup, in the API's per-source `status` vocabulary.
-
-    ivaas reports it on the verification response. Each contract exception declares the
-    status it maps to, so an adapter that records outcomes at the datasource
-    reports the same status ivaas will.
-    """
+    """The outcome of a datasource lookup for adapter telemetry and auditing."""
 
     OK = "OK"
     NO_DATA = "NO_DATA"

@@ -1,7 +1,7 @@
 from http import HTTPStatus
 
 import pytest
-from ivaas_core.api import ERROR_RESPONSE_MODELS
+from ivaas_core.api import ERROR_RESPONSE_MODELS, openapi_responses
 from ivaas_core.api.error_codes import (
     ERRORS,
     FIELD_ERROR_CODES,
@@ -89,5 +89,11 @@ def test_field_error_codes_are_derived_from_error_definitions() -> None:
     assert FIELD_ERROR_CODES["ssn"] is ErrorCode.INVALID_SSN_FORMAT
 
 
-def test_every_error_status_has_a_declared_route_response() -> None:
-    assert {definition.status_code for definition in ERRORS.values()} == set(ERROR_RESPONSE_MODELS)
+def test_every_error_status_is_documented_for_verification() -> None:
+    verification_responses = openapi_responses(
+        "Verification completed.", include_source_errors=True
+    )
+    assert {
+        definition.status_code for definition in ERRORS.values()
+    } == verification_responses.keys() - {200}
+    assert set(ERROR_RESPONSE_MODELS) == openapi_responses("Connection confirmed.").keys() - {200}

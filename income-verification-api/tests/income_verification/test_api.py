@@ -12,7 +12,14 @@ import pytest
 from django.http import HttpRequest, HttpResponse
 from django.test import Client, RequestFactory
 from example_adapter import ExampleAdapter
-from ivaas_core import SubjectNotFound
+from ivaas_core import (
+    IncomeSourceError,
+    SourceResponseInvalid,
+    SourceTimeout,
+    SourceUnavailable,
+    SubjectNotFound,
+    UnsupportedLookbackPeriod,
+)
 from ivaas_core.api import (
     ERRORS,
     ErrorCode,
@@ -128,9 +135,7 @@ def test_accepts_verification_request(client: Client) -> None:
     )
 
 
-def test_adapter_failure_is_reported_as_the_source_status(
-    client: Client, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_lookup_without_data_is_successful(client: Client, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ExampleAdapter, "verify", MagicMock(side_effect=SubjectNotFound()))
 
     response = post_verification(client, valid_request())
@@ -140,6 +145,32 @@ def test_adapter_failure_is_reported_as_the_source_status(
     assert body["status"] == "NO_DATA"
     assert body["retrievedAt"] is None
     assert body["rawIncome"] is None
+
+
+@pytest.mark.parametrize(
+    ("failure", "code"),
+    [
+        (UnsupportedLookbackPeriod, ErrorCode.INVALID_LOOKBACK_PERIOD),
+        (SourceResponseInvalid, ErrorCode.INVALID_SOURCE_RESPONSE),
+        (SourceUnavailable, ErrorCode.SOURCE_UNAVAILABLE),
+        (SourceTimeout, ErrorCode.SOURCE_TIMEOUT),
+        (IncomeSourceError, ErrorCode.INTERNAL_ERROR),
+    ],
+)
+def test_source_failure_uses_the_http_error_contract(
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    captured_income_verification_logs: StringIO,
+    failure: type[IncomeSourceError],
+    code: ErrorCode,
+) -> None:
+    sentinel = "sensitive source failure detail"
+    monkeypatch.setattr(ExampleAdapter, "verify", MagicMock(side_effect=failure(sentinel)))
+
+    response = post_verification(client, valid_request())
+
+    assert_error_response(response, code, echoes_correlation_id=True)
+    assert sentinel not in captured_income_verification_logs.getvalue()
 
 
 def test_rejects_malformed_full_ssn(client: Client) -> None:
@@ -512,6 +543,18 @@ def test_openapi_exposes_versioned_income_verification_path(client: Client) -> N
     assert set(request_schema["required"]) == {"ssn", "lookbackPeriod"}
     assert set(request_schema["properties"]) == {"ssn", "lookbackPeriod"}
     assert request_schema["properties"]["ssn"]["examples"] == ["000000000"]
+    operation = schema["paths"][INCOME_VERIFICATION_PATH]["post"]
+    assert {"502", "503", "504"} <= operation["responses"].keys()
+    response_schema = schema["components"]["schemas"]["VerificationResponse"]
+    assert response_schema["properties"]["status"]["enum"] == ["OK", "NO_DATA"]
+
+    ivaas_spec = client.get(f"{API_ROOT}/openapi.json").json()
+    connection = ivaas_spec["paths"]["/api/v1/test-connection"]["get"]
+    assert {"502", "504"}.isdisjoint(connection["responses"])
+    assert "SOURCE_UNAVAILABLE" not in connection["responses"]["503"]["description"]
+    error_code_schema = ivaas_spec["components"]["schemas"]["Error"]["properties"]["code"]
+    assert error_code_schema["type"] == "string"
+    assert "enum" not in error_code_schema
 
 
 def test_openapi_documentation_endpoint(client: Client) -> None:

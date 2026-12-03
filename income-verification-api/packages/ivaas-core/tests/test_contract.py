@@ -120,13 +120,13 @@ class TestIncomeSourceAdapterInterface:
             (SubjectNotFound, SourceStatus.NO_DATA),
         ],
     )
-    def test_each_exception_declares_its_api_status(
+    def test_each_exception_declares_its_source_outcome(
         self, exception_type: type[IncomeSourceError], status: SourceStatus
     ) -> None:
         assert exception_type.status is status
         assert exception_type("").status is status
 
-    def test_status_values_are_the_api_vocabulary(self) -> None:
+    def test_status_values_include_internal_source_outcomes(self) -> None:
         assert [status.value for status in SourceStatus] == [
             "OK",
             "NO_DATA",

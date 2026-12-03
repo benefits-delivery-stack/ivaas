@@ -17,6 +17,7 @@ from ivaas_core.exceptions import (
     SourceTimeout,
     SourceUnavailable,
     SubjectNotFound,
+    UnsupportedLookbackPeriod,
 )
 from ivaas_core.models import (
     LookbackPeriod,
@@ -40,5 +41,6 @@ __all__ = [
     "SourceTimeout",
     "SourceUnavailable",
     "SubjectNotFound",
+    "UnsupportedLookbackPeriod",
     "VerificationContext",
 ]

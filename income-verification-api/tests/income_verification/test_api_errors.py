@@ -327,18 +327,16 @@ def test_generic_validation_errors_map_to_owned_error_codes(
 def test_custom_validation_error_uses_error_code_directly(
     captured_api_error_logs: StringIO,
 ) -> None:
+    code = ErrorCode.INVALID_LOOKBACK_PERIOD
     error = {
         "loc": ("body", "payload"),
-        "type": ErrorCode.MISSING_IDENTITY_IDENTIFIER.value,
+        "type": code.value,
     }
 
     response = _dispatch_validation_errors([error])
 
-    assert json.loads(response.content)["code"] == ErrorCode.MISSING_IDENTITY_IDENTIFIER
-    assert (
-        json.loads(captured_api_error_logs.getvalue())["error.code"]
-        == ErrorCode.MISSING_IDENTITY_IDENTIFIER
-    )
+    assert json.loads(response.content)["code"] == code
+    assert json.loads(captured_api_error_logs.getvalue())["error.code"] == code
 
 
 def test_non_validation_error_code_cannot_escape_validation_handler(

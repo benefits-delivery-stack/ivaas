@@ -1,9 +1,9 @@
 """Shared contract and execution support for program-facing verification APIs."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import datetime
 from http import HTTPStatus
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from ninja import Field, Header, Schema
@@ -50,11 +50,10 @@ class VerificationResponse(_ApiSchema):
         min_length=1,
         description="Identifier declared by the income source adapter.",
     )
-    status: SourceStatus = Field(
+    status: Literal[SourceStatus.OK, SourceStatus.NO_DATA] = Field(
         description=(
             "OK: the source answered with rawIncome. NO_DATA: the source holds nothing for the "
-            "subject. UNAVAILABLE: the source could not be reached, timed out, or is being "
-            "given time to recover. ERROR: any other failure at the source."
+            "subject."
         ),
     )
     retrieved_at: datetime | None = Field(
@@ -69,11 +68,8 @@ class VerificationResponse(_ApiSchema):
 
 
 class Error(_ApiSchema):
-    code: ErrorCode = Field(
-        description=(
-            "Stable machine-readable code documented on each operation's error response. New "
-            "codes may be added; handle unrecognized values according to the HTTP status."
-        )
+    code: str = Field(
+        description="Stable machine-readable code documented by HTTP status for each operation."
     )
     message: str
 
@@ -108,37 +104,48 @@ _ERROR_RESPONSE_SUMMARIES = {
     ),
 }
 ERROR_RESPONSE_MODELS = {status.value: Error for status in _ERROR_RESPONSE_SUMMARIES}
-
-
-def _error_response_description(status: HTTPStatus, summary: str) -> str:
-    codes = "\n".join(
-        f"- `{code.value}`: {definition.message}"
-        for code, definition in ERRORS.items()
-        if definition.status_code == status
-    )
-    return (
-        f"{summary}\n\nError codes defined for this HTTP status "
-        f"(not every operation produces every code):\n{codes}"
-    )
-
-
-_ERROR_OPENAPI_RESPONSES: dict[int, dict[str, object]] = {
-    status.value: {
-        "description": _error_response_description(status, summary),
-        "headers": {CORRELATION_ID_HEADER_NAME: _OPTIONAL_CORRELATION_ID_RESPONSE_HEADER},
-    }
-    for status, summary in _ERROR_RESPONSE_SUMMARIES.items()
+_SOURCE_ERROR_RESPONSE_SUMMARIES = {
+    HTTPStatus.BAD_GATEWAY: "The income source returned an invalid response.",
+    HTTPStatus.SERVICE_UNAVAILABLE: (
+        "The income source is unavailable or authentication could not proceed."
+    ),
+    HTTPStatus.GATEWAY_TIMEOUT: "The income source did not respond in time.",
 }
 
 
-def openapi_responses(success_description: str) -> dict[int, dict[str, object]]:
-    """Return common response documentation plus an operation-specific success response."""
+def _error_response_description(
+    status: HTTPStatus, summary: str, error_codes: Collection[ErrorCode]
+) -> str:
+    codes = "\n".join(
+        f"- `{code.value}`: {definition.message}"
+        for code, definition in ERRORS.items()
+        if code in error_codes and definition.status_code == status
+    )
+    return f"{summary}\n\nError codes:\n{codes}" if codes else summary
+
+
+def openapi_responses(
+    success_description: str,
+    *,
+    include_source_errors: bool = False,
+    error_codes: Collection[ErrorCode] = (),
+) -> dict[int, dict[str, object]]:
+    """Document the operation's responses and any explicitly declared error codes."""
+    summaries = _ERROR_RESPONSE_SUMMARIES | (
+        _SOURCE_ERROR_RESPONSE_SUMMARIES if include_source_errors else {}
+    )
     return {
         200: {
             "description": success_description,
             "headers": {CORRELATION_ID_HEADER_NAME: CORRELATION_ID_RESPONSE_HEADER},
         },
-        **_ERROR_OPENAPI_RESPONSES,
+        **{
+            status.value: {
+                "description": _error_response_description(status, summary, error_codes),
+                "headers": {CORRELATION_ID_HEADER_NAME: _OPTIONAL_CORRELATION_ID_RESPONSE_HEADER},
+            }
+            for status, summary in summaries.items()
+        },
     }
 
 
