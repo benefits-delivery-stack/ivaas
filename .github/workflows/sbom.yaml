@@ -27,6 +27,7 @@ jobs:
       - name: Create sbom artifacts directory
         id: paths
         run: |
+          set -u
           SBOM_ARTIFACTS_DIR="${RUNNER_TEMP}/sboms"
           mkdir -p "${SBOM_ARTIFACTS_DIR}"
           echo "sbom_artifacts=${SBOM_ARTIFACTS_DIR}" >> "${GITHUB_OUTPUT}"
