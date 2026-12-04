@@ -59,6 +59,9 @@ class LogField(StrEnum):
     # Ephemeral ID for tracing one webhook request across network hops.
     WEBHOOK_REQUEST_ID = "webhook_request_id"
     PROGRAM_ID = "ivaas.program.id"
+    DELIVERY_ID = "delivery.id"
+    DELIVERY_STAGE = "delivery.stage"
+    DELIVERY_ATTEMPT = "delivery.attempt"
     APPLICATION_ID = "ivaas.application.id"
     VERIFICATION_ID = "ivaas.verification.id"
     SOURCE_ID = "ivaas.source.id"

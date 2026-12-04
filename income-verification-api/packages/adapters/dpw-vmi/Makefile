@@ -19,6 +19,10 @@ vmi-webhook-events: vmi-report-submission vmi-transmission-complete ## post both
 vmi-webhook-listener-mock: ## run a local receiver for testing forwarded VMI webhooks
 	$(COMPOSE) up program-webhook-mock -d
 
+.PHONY: vmi-process-deliveries
+vmi-process-deliveries: ## process due VMI document deliveries and exit
+	$(MANAGE) process_vmi_deliveries
+
 .PHONY: vmi-s3-upload
 vmi-s3-upload: fakecloud-up ## upload a generated .tar.gz containing an empty .pdf to OBJECT_KEY=<object-key> in the local VMI inbox
 	@$(DPW_VMI_LOCAL_S3_OBJECT) upload "$$OBJECT_KEY"
