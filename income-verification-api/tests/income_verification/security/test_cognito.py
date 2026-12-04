@@ -5,25 +5,25 @@ from unittest.mock import patch
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from jwt.exceptions import PyJWKClientError, PyJWKSetError
-
-from income_verification.security import (
+from ivaas_core.api import (
     AuthenticatedProgram,
     AuthenticationFailure,
     AuthenticationInfrastructureFailure,
     AuthFailureReason,
     AuthorizationFailure,
 )
-from income_verification.security.authentication import (
+from ivaas_core.api.authentication import (
     ConfiguredProgramResolver,
     ProgramAuthenticator,
 )
-from income_verification.security.cognito import (
+from ivaas_core.api.cognito import (
     CognitoAccessTokenVerifier,
     CognitoJwksKeyProvider,
     SigningKeyNotFoundError,
     SigningKeyUnavailableError,
 )
+from jwt.exceptions import PyJWKClientError, PyJWKSetError
+
 from tests.income_verification.security.authentication_test_support import (
     ISSUER,
     JWKS_URL,
@@ -53,7 +53,7 @@ def test_valid_cognito_access_token_resolves_known_program(
 
 
 def test_cognito_jwks_provider_uses_expected_url_and_cache() -> None:
-    with patch("income_verification.security.cognito.jwt.PyJWKClient") as client_class:
+    with patch("ivaas_core.api.cognito.jwt.PyJWKClient") as client_class:
         CognitoJwksKeyProvider(JWKS_URL, cache_seconds=600, timeout_seconds=4.5)
 
     client_class.assert_called_once_with(

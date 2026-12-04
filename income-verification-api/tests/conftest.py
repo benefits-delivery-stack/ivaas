@@ -1,12 +1,12 @@
 import pytest
-
-from income_verification.security.authentication import (
+from ivaas_core.api.authentication import (
     AuthenticationFailure,
     AuthFailureReason,
     ConfiguredProgramResolver,
     ProgramAuthenticator,
     VerifiedClient,
 )
+
 from tests.income_verification.security.authentication_test_support import (
     REQUIRED_SCOPE,
     TEST_ACCESS_TOKEN,

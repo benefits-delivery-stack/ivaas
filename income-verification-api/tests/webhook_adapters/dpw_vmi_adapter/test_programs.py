@@ -12,7 +12,7 @@ from dpw_vmi_adapter.programs import DpwVmiProgram, configured_programs
 PROGRAM_ID = "test-program"
 WEBHOOK_URL = "https://program.example/webhook"
 WEBHOOK_SIGNING_KEY = "test-webhook-signing-key"
-WEBHOOK_ADAPTERS = {
+ADAPTERS = {
     "dpw_vmi_adapter": {
         "enabled": True,
         "config": {
@@ -165,7 +165,7 @@ def test_app_ready_requires_exactly_one_program(
     app_config = DpwVmiAdapterConfig("dpw_vmi_adapter", app_module)
 
     with (
-        override_settings(PROGRAMS=programs, WEBHOOK_ADAPTERS=WEBHOOK_ADAPTERS),
+        override_settings(PROGRAMS=programs, ADAPTERS=ADAPTERS),
         pytest.raises(ImproperlyConfigured, match=error),
     ):
         app_config.ready()

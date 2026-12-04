@@ -25,7 +25,7 @@ class DpwVmiAdapterConfig(AppConfig):
 
     @override
     def ready(self) -> None:
-        configuration = settings.WEBHOOK_ADAPTERS[self.name]["config"]
+        configuration = settings.ADAPTERS[self.name]["config"]
         if not isinstance(configuration, Mapping):
             raise ImproperlyConfigured("DPW VMI webhook config must be a mapping.")
 

@@ -7,11 +7,11 @@ from typing import NoReturn, cast, override
 
 from django.apps import apps
 from django.http import HttpRequest
+from ivaas_core.api import LogField
 from ninja.security import APIKeyHeader
 
 from dpw_vmi_adapter.apps import DpwVmiAdapterConfig
 from dpw_vmi_adapter.signing import verify
-from income_verification.request_context import LogField
 
 logger = logging.getLogger(__name__)
 _SIGNATURE_PATTERN = re.compile(r"[0-9a-f]{128}\Z")

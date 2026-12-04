@@ -1,10 +1,9 @@
 from django.conf import settings
 from django.http import HttpRequest
+from ivaas_core.api import get_api_authentication, register_exception_handlers
 from ninja import NinjaAPI
 
-from income_verification.api_errors import register_exception_handlers
 from income_verification.routes import router
-from income_verification.security import get_api_authentication
 
 api_authentication = get_api_authentication()
 

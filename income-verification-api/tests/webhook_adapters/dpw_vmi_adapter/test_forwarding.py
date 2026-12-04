@@ -18,7 +18,7 @@ from dpw_vmi_adapter.forwarding import ProgramResponse, forward_webhook
 from dpw_vmi_adapter.programs import DpwVmiProgram
 from dpw_vmi_adapter.signing import verify
 
-from income_verification.request_context import JsonLogFormatter
+from income_verification.log_redaction import JsonLogFormatter
 
 BODY = b'{"event_type":"ReportSubmission"}'
 PROGRAM = DpwVmiProgram(

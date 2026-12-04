@@ -62,12 +62,11 @@ PROGRAMS: Mapping[str, Mapping[str, Mapping[str, object]]] = {
 
 INSTALLED_APPS = [
     "income_verification",
-    "adapter_engine",
 ]
 
 MIDDLEWARE = [
     "income_verification.health_check.HealthCheckMiddleware",
-    "income_verification.request_context.RequestContextMiddleware",
+    "ivaas_core.api.RequestContextMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -124,11 +123,11 @@ LOGGING: dict[str, Any] = {
     "version": 1,
     "disable_existing_loggers": False,
     "filters": {
-        "request_context": {"()": "income_verification.request_context.RequestContextFilter"},
+        "request_context": {"()": "ivaas_core.api.RequestContextFilter"},
     },
     "formatters": {
         "console": {
-            "()": "income_verification.request_context.JsonLogFormatter",
+            "()": "income_verification.log_redaction.JsonLogFormatter",
         },
     },
     "handlers": {
@@ -146,7 +145,7 @@ LOGGING: dict[str, Any] = {
             "level": env.str("DJANGO_LOG_LEVEL", default="INFO"),
             "propagate": False,
         },
-        "adapter_engine": {
+        "ivaas_core": {
             "handlers": ["console"],
             "level": env.str("DJANGO_LOG_LEVEL", default="INFO"),
             "propagate": False,
@@ -155,14 +154,11 @@ LOGGING: dict[str, Any] = {
 }
 
 # Adapter configurations
-
-## API Adapters
-# The class paths and config keys are opaque strings to the application instantiated by the
-# adapter registry
-
-INCOME_SOURCE_ADAPTERS: Mapping[str, Mapping[str, object]] = {
-    "cdle": {
-        "class": "cdle_adapter.CdleAdapter",
+# Each key is a Django app module.
+# Enabled adapters join INSTALLED_APPS, expose their urls module under /api/, and log via the
+# application handler.
+ADAPTERS: Mapping[str, Mapping[str, object]] = {
+    "cdle_adapter": {
         "enabled": env.bool("CDLE_ADAPTER_ENABLED", default=False),
         "config": {
             "account_url": env("CDLE_ACCOUNT_URL", default=None),
@@ -189,11 +185,6 @@ INCOME_SOURCE_ADAPTERS: Mapping[str, Mapping[str, object]] = {
             ),
         },
     },
-}
-
-## Webhook Adapters
-# Each key is a Django app module name.
-WEBHOOK_ADAPTERS: Mapping[str, Mapping[str, object]] = {
     "dpw_vmi_adapter": {
         "enabled": env.bool("DPW_VMI_ADAPTER_ENABLED", default=True),
         "config": {
@@ -207,15 +198,13 @@ WEBHOOK_ADAPTERS: Mapping[str, Mapping[str, object]] = {
         },
     },
 }
-INSTALLED_APPS += [name for name, declaration in WEBHOOK_ADAPTERS.items() if declaration["enabled"]]
 
-# Each adapter logs under its own package. Route every declared adapter's package through the
+_enabled_adapters = [name for name, declaration in ADAPTERS.items() if declaration["enabled"]]
+INSTALLED_APPS += _enabled_adapters
+
+# Each adapter logs under its own package. Route every enabled adapter's package through the
 # application's handler, so adapter logs are structured and carry the request context. Other
 # libraries keep Python's defaults and never get a DEBUG-level handler.
-for _declaration in INCOME_SOURCE_ADAPTERS.values():
-    _adapter_package = str(_declaration["class"]).partition(".")[0]
-    LOGGING["loggers"][_adapter_package] = LOGGING["loggers"]["adapter_engine"]
-
-for _adapter_module, _declaration in WEBHOOK_ADAPTERS.items():
-    if _declaration["enabled"]:
-        LOGGING["loggers"][_adapter_module] = LOGGING["loggers"]["adapter_engine"]
+for _adapter_module in _enabled_adapters:
+    _adapter_package = _adapter_module.partition(".")[0]
+    LOGGING["loggers"][_adapter_package] = LOGGING["loggers"]["ivaas_core"]

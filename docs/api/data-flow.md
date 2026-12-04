@@ -5,8 +5,6 @@
 >
 > Error cases can be added with `option` and/or `break`, but will significantly impact readability at this stage.
 
-API request details can be found in the [open-api-spec.yaml](./open-api-spec.yaml)
-
 ## Program Client Onboarding
 
 ```mermaid
@@ -58,8 +56,7 @@ sequenceDiagram
     participant programApp as Program Application
     box IVaaS Environment
     participant cognito as IV Cognito
-    participant api as IVaaS API
-    participant adapter as Income Source Adapter
+    participant adapter as Adapter
     end
     participant source as Income Source
 
@@ -72,21 +69,17 @@ sequenceDiagram
     programApp->>programApp: Cache access token
     end
 
-    programApp->>api: Income data request 🔒
-    api->>cognito: Validate token
-    api->>api: Validate request
+    programApp->>adapter: Income data request to adapter endpoint 🔒
+    adapter->>cognito: Validate token
+    adapter->>adapter: Validate request
 
-    loop for each configued adapter
-    api ->> adapter: Invoke adapter
+    adapter ->> adapter: Build data source request
     adapter <<->> source: Authenticate against data source 🔒
     adapter ->> source: Request Income Data 🔒
     source ->> adapter: Return Income Data 🔒
-    adapter ->> adapter: Parse, validate, and package data
-    adapter ->> api: Return packaged response
-    end
+    adapter ->> adapter: Parse, validate, and package data for response
 
-    api->>api: Package and consolidate adapter responses
-    api->>programApp: Income data response 🔒
+    adapter->>programApp: Income data response 🔒
 
     opt Income verification business logic
     programApp->>programApp: Validate response
