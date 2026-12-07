@@ -276,6 +276,7 @@ def test_redirect_is_terminal_and_network_failure_retries(
     ("response", "expected_status"),
     [
         (ProgramResponse(429, b"", None, "response_read_failed"), DeliveryStatus.PENDING_WEBHOOK),
+        (ProgramResponse(202, b"", None, "response_read_failed"), DeliveryStatus.DELIVERED),
         (ProgramResponse(200, b"", None, "response_too_large"), DeliveryStatus.DELIVERED),
         (ProgramResponse(503, b"", None, "response_too_large"), DeliveryStatus.PENDING_WEBHOOK),
     ],

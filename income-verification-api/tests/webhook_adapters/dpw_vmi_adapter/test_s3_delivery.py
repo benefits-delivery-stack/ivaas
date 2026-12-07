@@ -7,7 +7,9 @@ from io import BytesIO
 from unittest.mock import Mock
 from uuid import uuid4
 
+import boto3
 import pytest
+from botocore.stub import Stubber
 from django.apps import apps
 from dpw_vmi_adapter.apps import DpwVmiAdapterConfig
 from dpw_vmi_adapter.forwarding import ProgramResponse
@@ -29,9 +31,6 @@ KEY = "VMI_document.tar.gz"
 
 
 def test_copy_uses_one_server_side_s3_call(monkeypatch: pytest.MonkeyPatch) -> None:
-    boto3 = pytest.importorskip("boto3")
-    Stubber = pytest.importorskip("botocore.stub").Stubber
-
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
     client = boto3.client("s3", region_name="us-east-1")
@@ -71,9 +70,6 @@ def test_copy_uses_one_server_side_s3_call(monkeypatch: pytest.MonkeyPatch) -> N
 def test_copy_classifies_s3_errors(
     monkeypatch: pytest.MonkeyPatch, code: str, status: int, retryable: bool
 ) -> None:
-    boto3 = pytest.importorskip("boto3")
-    Stubber = pytest.importorskip("botocore.stub").Stubber
-
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
     client = boto3.client("s3", region_name="us-east-1")
@@ -114,7 +110,6 @@ def test_copy_rejects_key_outside_program_prefix() -> None:
 def test_fakecloud_worker_copies_exact_archive(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    boto3 = pytest.importorskip("boto3")
     endpoint = os.environ["DPW_VMI_TEST_S3_ENDPOINT"]
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")

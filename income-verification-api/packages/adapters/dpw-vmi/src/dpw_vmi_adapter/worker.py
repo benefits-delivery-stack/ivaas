@@ -147,13 +147,10 @@ def _process_webhook_claim(
     )
     status = response.status_code
     category = response.error_category
-    success = category not in {"network_failure", "redirect", "response_read_failed"} and (
-        200 <= status < 300
-    )
-    retryable = (
-        category == "network_failure"
-        or (category != "redirect" and (status == 429 or status >= 500))
-        or (category == "response_read_failed" and not 400 <= status < 500)
+    # A managed delivery's success can be determined by HTTP status alone.
+    success = 200 <= status < 300
+    retryable = category == "network_failure" or (
+        category != "redirect" and (status == 429 or status >= 500)
     )
     _record_result(
         claim,

@@ -2,6 +2,20 @@
 
 from contextlib import closing
 
+import boto3
+from botocore.config import Config
+from botocore.exceptions import (
+    BotoCoreError,
+    ClientError,
+    ConnectionClosedError,
+    ConnectTimeoutError,
+    EndpointConnectionError,
+    NoCredentialsError,
+    ParamValidationError,
+    PartialCredentialsError,
+    ReadTimeoutError,
+)
+
 from dpw_vmi_adapter.programs import DpwVmiProgram
 
 
@@ -25,20 +39,6 @@ def copy_document(
     """Copy one object to the program bucket under its original key."""
     if not object_key.startswith(destination.s3_destination_prefix):
         raise CopyFailure("destination_prefix_mismatch", retryable=False)
-
-    import boto3  # type: ignore
-    from botocore.config import Config  # type: ignore
-    from botocore.exceptions import (  # type: ignore
-        BotoCoreError,
-        ClientError,
-        ConnectionClosedError,
-        ConnectTimeoutError,
-        EndpointConnectionError,
-        NoCredentialsError,
-        ParamValidationError,
-        PartialCredentialsError,
-        ReadTimeoutError,
-    )
 
     config = Config(
         connect_timeout=5,
