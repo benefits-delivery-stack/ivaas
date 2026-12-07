@@ -35,10 +35,20 @@ class DpwVmiDocumentDelivery(models.Model):
         choices=DeliveryStatus,
         default=DeliveryStatus.PENDING_FILE,
     )
+    file_attempts = models.PositiveIntegerField(default=0)
+    webhook_attempts = models.PositiveIntegerField(default=0)
+    next_attempt_at = models.DateTimeField(null=True, blank=True)
+    file_copied_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    last_error_category = models.CharField(max_length=40, blank=True)
+    last_error_status = models.CharField(max_length=20, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=("status", "next_attempt_at"), name="dpw_vmi_delivery_due_idx")
+        ]
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(
                 fields=("confirmation_code", "transmission_method"),

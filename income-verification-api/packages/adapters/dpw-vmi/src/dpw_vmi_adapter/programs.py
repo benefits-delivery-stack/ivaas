@@ -1,5 +1,6 @@
 """Resolve the program configured to receive DPW VMI webhooks."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -16,12 +17,18 @@ class DpwVmiProgram:
         webhook_url: Configured destination for forwarded VMI webhooks.
         webhook_signing_key: Secret used to sign forwarded webhook bodies.
         managed_vmi_file_delivery_enabled: Whether IVaaS acts as file delivery middleware.
+        s3_destination_bucket: Program bucket receiving copied files.
+        s3_destination_region: AWS region of that bucket.
+        s3_destination_prefix: Allowed destination object-key prefix.
     """
 
     program_id: str
     webhook_url: str
     webhook_signing_key: str
     managed_vmi_file_delivery_enabled: bool
+    s3_destination_bucket: str = ""
+    s3_destination_region: str = ""
+    s3_destination_prefix: str = ""
 
 
 def configured_programs() -> tuple[DpwVmiProgram, ...]:
@@ -41,6 +48,15 @@ def configured_programs() -> tuple[DpwVmiProgram, ...]:
                 ),
                 managed_vmi_file_delivery_enabled=_validated_managed_delivery_enabled(
                     program_id, configuration.get("managed_vmi_file_delivery_enabled")
+                ),
+                s3_destination_bucket=_managed_setting(
+                    program_id, configuration, "s3_destination_bucket"
+                ),
+                s3_destination_region=_managed_setting(
+                    program_id, configuration, "s3_destination_region"
+                ),
+                s3_destination_prefix=_managed_setting(
+                    program_id, configuration, "s3_destination_prefix"
                 ),
             )
         )
@@ -69,6 +85,17 @@ def _validated_managed_delivery_enabled(program_id: str, value: object) -> bool:
         raise ImproperlyConfigured(
             f"PROGRAMS[{program_id!r}]['dpw_vmi']"
             "['managed_vmi_file_delivery_enabled'] must be a boolean."
+        )
+    return value
+
+
+def _managed_setting(program_id: str, configuration: Mapping[str, object], name: str) -> str:
+    value = configuration.get(name, "")
+    enabled = configuration.get("managed_vmi_file_delivery_enabled")
+    if not isinstance(value, str) or (enabled and not value):
+        raise ImproperlyConfigured(
+            f"PROGRAMS[{program_id!r}]['dpw_vmi'][{name!r}] must be a non-empty string "
+            "when managed delivery is enabled."
         )
     return value
 
