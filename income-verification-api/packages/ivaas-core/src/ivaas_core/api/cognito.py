@@ -14,7 +14,7 @@ from jwt.exceptions import (
     PyJWTError,
 )
 
-from income_verification.security.authentication import (
+from ivaas_core.api.authentication import (
     AuthenticationFailure,
     AuthenticationInfrastructureFailure,
     AuthFailureReason,

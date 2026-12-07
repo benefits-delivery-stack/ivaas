@@ -3,8 +3,9 @@
 Exercises contract the way the application will use it.
 """
 
-from collections.abc import Callable
-from dataclasses import FrozenInstanceError, asdict
+import subprocess
+import sys
+from dataclasses import asdict
 from datetime import UTC, date, datetime
 from uuid import uuid4
 
@@ -25,10 +26,32 @@ from ivaas_core import (
     SourceUnavailable,
     SubjectNotFound,
     VerificationContext,
-    VerificationRequest,
 )
 
-MakeRequest = Callable[..., VerificationRequest]
+
+def test_root_import_does_not_load_dependency_bearing_submodules() -> None:
+    code = """
+import sys
+import ivaas_core
+
+unexpected = {
+    "django",
+    "pybreaker",
+    "tenacity",
+    "ivaas_core.api",
+    "ivaas_core.resilience",
+}.intersection(sys.modules)
+assert not unexpected, unexpected
+"""
+
+    result = subprocess.run(  # noqa: S603 - fixed interpreter and source owned by this test
+        [sys.executable, "-c", code],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
 
 
 def test_portable_validation_constraints_are_public() -> None:
@@ -39,29 +62,14 @@ def test_portable_validation_constraints_are_public() -> None:
     assert LAST4_SSN_PATTERN == r"^[0-9]{4}$"
 
 
-@pytest.fixture
-def make_request(last_calendar_month: LookbackPeriod) -> MakeRequest:
-    def _make_request(**overrides: object) -> VerificationRequest:
-        fields: dict[str, object] = {
-            "first_name": "John",
-            "last_name": "Doe",
-            "lookback_period": last_calendar_month,
-            "last4_ssn": "1234",
-        }
-        fields.update(overrides)
-        return VerificationRequest(**fields)  # type: ignore[arg-type]
-
-    return _make_request
-
-
-class StubSource(IncomeSourceAdapter):
+class StubSource(IncomeSourceAdapter[str, VerificationContext]):
     source_id = "STUB_1_0"
 
     def __init__(self, *, subject_exists: bool = True, times_out: bool = False) -> None:
         self.subject_exists = subject_exists
         self.times_out = times_out
 
-    def verify(self, request: VerificationRequest, context: VerificationContext) -> SourceIncome:
+    def verify(self, request: str, context: VerificationContext) -> SourceIncome:
         if self.times_out:
             raise SourceTimeout("stub timed out")
         if not self.subject_exists:
@@ -80,10 +88,8 @@ class TestIncomeSourceAdapterInterface:
         with pytest.raises(TypeError):
             IncomeSourceAdapter()  # type: ignore[abstract]
 
-    def test_verify_returns_source_income(
-        self, make_request: MakeRequest, verification_context: VerificationContext
-    ) -> None:
-        result = StubSource().verify(make_request(), verification_context)
+    def test_verify_returns_source_income(self, verification_context: VerificationContext) -> None:
+        result = StubSource().verify("test-request", verification_context)
 
         assert isinstance(result, SourceIncome)
         assert result.raw_income["entries"] == [
@@ -91,18 +97,18 @@ class TestIncomeSourceAdapterInterface:
         ]
 
     def test_contract_exceptions_are_caught_by_identity(
-        self, make_request: MakeRequest, verification_context: VerificationContext
+        self, verification_context: VerificationContext
     ) -> None:
         with pytest.raises(SubjectNotFound):
-            StubSource(subject_exists=False).verify(make_request(), verification_context)
+            StubSource(subject_exists=False).verify("test-request", verification_context)
         with pytest.raises(SourceTimeout):
-            StubSource(times_out=True).verify(make_request(), verification_context)
+            StubSource(times_out=True).verify("test-request", verification_context)
 
     def test_contract_exceptions_share_a_base(
-        self, make_request: MakeRequest, verification_context: VerificationContext
+        self, verification_context: VerificationContext
     ) -> None:
         with pytest.raises(IncomeSourceError):
-            StubSource(times_out=True).verify(make_request(), verification_context)
+            StubSource(times_out=True).verify("test-request", verification_context)
 
     @pytest.mark.parametrize(
         ("exception_type", "status"),
@@ -114,13 +120,13 @@ class TestIncomeSourceAdapterInterface:
             (SubjectNotFound, SourceStatus.NO_DATA),
         ],
     )
-    def test_each_exception_declares_its_api_status(
+    def test_each_exception_declares_its_source_outcome(
         self, exception_type: type[IncomeSourceError], status: SourceStatus
     ) -> None:
         assert exception_type.status is status
         assert exception_type("").status is status
 
-    def test_status_values_are_the_api_vocabulary(self) -> None:
+    def test_status_values_include_internal_source_outcomes(self) -> None:
         assert [status.value for status in SourceStatus] == [
             "OK",
             "NO_DATA",
@@ -130,72 +136,16 @@ class TestIncomeSourceAdapterInterface:
 
 
 class TestVerificationContext:
-    @pytest.mark.parametrize("field_name", ["correlation_id", "program_id", "application_id"])
+    @pytest.mark.parametrize("field_name", ["correlation_id", "program_id"])
     def test_rejects_empty_identifiers(self, field_name: str) -> None:
         fields = {
             "verification_id": uuid4(),
             "correlation_id": "8c3d1e90-5a27-4b6f-9e14-2f7b0c9a5d31:APP-2026-004471",
             "program_id": "TEST_PROGRAM",
-            "application_id": "APP-2026-004471",
             field_name: "",
         }
         with pytest.raises(ValueError, match=f"{field_name} must not be empty"):
             VerificationContext(**fields)  # type: ignore[arg-type]
-
-
-class TestVerificationRequest:
-    def test_accepts_last4_ssn(self, make_request: MakeRequest) -> None:
-        assert make_request().last4_ssn == "1234"
-
-    def test_accepts_full_ssn(self, make_request: MakeRequest) -> None:
-        request = make_request(ssn="123001234", last4_ssn=None)
-
-        assert request.ssn == "123001234"
-
-    def test_rejects_both_ssn_forms(self, make_request: MakeRequest) -> None:
-        with pytest.raises(ValueError, match="exactly one"):
-            make_request(ssn="123001234")
-
-    def test_rejects_neither_ssn_form(self, make_request: MakeRequest) -> None:
-        with pytest.raises(ValueError, match="exactly one"):
-            make_request(last4_ssn=None)
-
-    @pytest.mark.parametrize("ssn", ["12300123", "1230012345", "12300123a", "123001234\n"])
-    def test_rejects_malformed_ssn(self, make_request: MakeRequest, ssn: str) -> None:
-        with pytest.raises(ValueError, match="nine digits"):
-            make_request(ssn=ssn, last4_ssn=None)
-
-    @pytest.mark.parametrize("last4_ssn", ["123", "12345", "12a4", "1234\n"])
-    def test_rejects_malformed_last4_ssn(self, make_request: MakeRequest, last4_ssn: str) -> None:
-        with pytest.raises(ValueError, match="four digits"):
-            make_request(last4_ssn=last4_ssn)
-
-    @pytest.mark.parametrize("field_name", ["first_name", "last_name"])
-    def test_rejects_empty_names(self, make_request: MakeRequest, field_name: str) -> None:
-        with pytest.raises(ValueError, match="must not be empty"):
-            make_request(**{field_name: ""})
-
-    @pytest.mark.parametrize("field_name", ["first_name", "last_name"])
-    def test_rejects_control_characters_in_names(
-        self, make_request: MakeRequest, field_name: str
-    ) -> None:
-        with pytest.raises(ValueError, match="control characters"):
-            make_request(**{field_name: "Jo\x00hn"})
-
-    @pytest.mark.parametrize("field_name", ["first_name", "last_name"])
-    def test_rejects_overlong_names(self, make_request: MakeRequest, field_name: str) -> None:
-        with pytest.raises(ValueError, match="at most 256"):
-            make_request(**{field_name: "x" * 257})
-
-    def test_ssn_suppressed_from_repr(self, make_request: MakeRequest) -> None:
-        rendered = repr(make_request(ssn="123001234", last4_ssn=None))
-
-        assert "123001234" not in rendered
-        assert "1234" not in rendered
-
-    def test_requests_are_immutable(self, make_request: MakeRequest) -> None:
-        with pytest.raises(FrozenInstanceError):
-            make_request().first_name = "Jane"  # type: ignore[misc]
 
 
 class TestLookbackPeriod:

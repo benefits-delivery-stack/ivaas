@@ -1,6 +1,5 @@
 import pytest
-
-from income_verification.correlation_id import (
+from ivaas_core.api.correlation_id import (
     CORRELATION_ID_MAX_LENGTH,
     validated_correlation_id,
 )

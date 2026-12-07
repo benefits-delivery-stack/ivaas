@@ -42,6 +42,7 @@ The [E2E suite](../../e2e_tests/test_api.py) uses pytest and Python's standard-l
 | `E2E_EXPECTED_PROGRAM`, `E2E_EXPECTED_ENVIRONMENT` | Expected values from the authenticated connection test.                     |
 | `E2E_API_VERSION`                                 | Optional; defaults to `v1`.                                                 |
 | `E2E_SCOPE`                                       | Optional; defaults to `ivaas/income.verify`.                                |
+| `E2E_ADAPTER`                                     | Required for verification; `<adapter>` in `/api/<adapter>/<version>`.        |
 | `E2E_NO_INCOME_CASES`                             | Optional path to a private JSON file defining approved no-income scenarios. |
 
 From the IVaaS repository root, on a fresh CI runner:
@@ -73,19 +74,17 @@ Set `E2E_NO_INCOME_CASES` to a JSON case file such as:
 ```json
 [
   {
-    "name": "no-records-in-either-source",
+    "name": "no-records",
     "requestFile": "requests/subject-a.json",
     "expectedSources": {
-      "source-a": { "status": "NO_DATA" },
-      "source-b": { "status": "NO_DATA" }
+      "source-a": { "status": "NO_DATA" }
     }
   },
   {
     "name": "different-lookback",
     "requestFile": "requests/subject-a-earlier-period.json",
     "expectedSources": {
-      "source-a": { "status": "NO_DATA" },
-      "source-b": { "status": "NO_DATA" }
+      "source-a": { "status": "NO_DATA" }
     }
   }
 ]
@@ -93,9 +92,9 @@ Set `E2E_NO_INCOME_CASES` to a JSON case file such as:
 
 Request-file paths are relative to the case file, or absolute paths within the runner. Each request contains the normal verification fields for an approved test subject and lookback period. Use unique, non-sensitive case names of 1-64 letters, digits, underscores, or hyphens; names appear in test output and JUnit results.
 
-Pytest runs each scenario as a separate test in the same process or container. The suite generates a unique `applicationId` and correlation IDs, verifies the target program/environment before submitting, and requires exactly one result for every expected source, with no additional sources. Every source must satisfy the API's no-data response contract, including null income and retrieval fields. Expected source IDs describe the response; they do not select which adapters the application invokes. Requests can still create audit records.
+Pytest runs each scenario as a separate test in the same process or container. The suite generates a unique `applicationId` and correlation IDs, verifies the target program/environment before submitting, and requires exactly one expected source. The response must satisfy the API's no-data contract, including null income and retrieval fields. The expected source ID describes the response; it does not select which adapter the application invokes. Requests can still create audit records.
 
-Without `E2E_NO_INCOME_CASES`, verification is explicitly skipped. A supplied case file must contain at least one valid scenario; malformed files or missing request fixtures fail the suite. Mixed outcomes and known-income payload assertions belong in the broader adapter tests below.
+Without `E2E_NO_INCOME_CASES`, verification is explicitly skipped. A supplied case file must contain at least one valid scenario; malformed files or missing request fixtures fail the suite. Known-income payload assertions belong in the broader adapter tests below.
 
 CI builds the test client image and runs the E2E suite directly on the runner against the local application image and mock identity provider. Results remain in the CI logs; this workflow does not upload JUnit artifacts. Deployers run the same suite after deployment with their own configuration and approved fixture, using the IVaaS revision associated with the deployed release. Deployer pipelines should publish the JUnit report even when tests fail to retain results, skips, correlation IDs, and verification IDs. Require the test job to pass before promotion.
 
@@ -135,11 +134,11 @@ The inherited default runs only the shared E2E file. To also run the adapter tes
 
 ### Test Environment
 
-Run one test suite against the deployed income-verification API, covering every adapter the deployment is configured to invoke. A single test runner executes the scenarios for all adapters:
+Run the test suite against the deployment once for each verification adapter, setting `E2E_ADAPTER` for that run:
 
 1. After the candidate deployment is ready in the test environment, run the test suite from a connected CI runner or a single test container.
-2. Configure the runner with the API URL, credentials, and expected program/environment. Supply approved request fixtures and expected source-level outcomes for each scenario. A single request may cover multiple adapters; use separate test cases within the same run when adapters need different test subjects or lookback periods.
-3. Execute the shared E2E tests and broader verification scenarios against the same deployment. For each scenario, assert exactly one result for every expected `sourceId` and check its status and payload. Verify that the returned set of sources matches the configured orchestration for that request.
+2. Configure the runner with the API URL, credentials, adapter name, and expected program/environment. Supply approved request fixtures and expected source-level outcomes for each scenario. Use separate test cases when scenarios need different test subjects or lookback periods.
+3. Execute the shared E2E tests and broader verification scenarios against the same deployment. For each scenario, assert that the response's `sourceId` matches the expected source and check its status and payload.
 4. Require all scenarios to pass before promotion, with verification coverage for every adapter. Connectivity checks alone or a skipped no-income case do not establish adapter coverage.
 
 Use approved test subjects with known results and cover:

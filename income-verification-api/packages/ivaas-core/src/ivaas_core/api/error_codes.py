@@ -1,4 +1,4 @@
-"""Stable error codes exposed by the IVaaS API."""
+"""Stable error codes exposed by program-facing IVaaS APIs."""
 
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -8,9 +8,6 @@ from http import HTTPStatus
 
 class ErrorCode(StrEnum):
     INVALID_REQUEST = "INVALID_REQUEST"
-
-    MISSING_IDENTITY_IDENTIFIER = "MISSING_IDENTITY_IDENTIFIER"
-    MULTIPLE_IDENTITY_IDENTIFIERS = "MULTIPLE_IDENTITY_IDENTIFIERS"
 
     INVALID_SSN_FORMAT = "INVALID_SSN_FORMAT"
     INVALID_LAST4_SSN_FORMAT = "INVALID_LAST4_SSN_FORMAT"
@@ -29,6 +26,9 @@ class ErrorCode(StrEnum):
     FORBIDDEN = "FORBIDDEN"
     INTERNAL_ERROR = "INTERNAL_ERROR"
     SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
+    INVALID_SOURCE_RESPONSE = "INVALID_SOURCE_RESPONSE"
+    SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"
+    SOURCE_TIMEOUT = "SOURCE_TIMEOUT"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -50,12 +50,6 @@ ERRORS: dict[ErrorCode, ErrorDefinition] = {
     # Blanket validation errors that cannot be categorized more specifically.
     ErrorCode.INVALID_REQUEST: RequestValidationErrorDefinition(
         message="Request failed validation.",
-    ),
-    ErrorCode.MISSING_IDENTITY_IDENTIFIER: RequestValidationErrorDefinition(
-        message="Either ssn or last4Ssn must be provided.",
-    ),
-    ErrorCode.MULTIPLE_IDENTITY_IDENTIFIERS: RequestValidationErrorDefinition(
-        message="Only one of ssn or last4Ssn may be provided.",
     ),
     ErrorCode.INVALID_SSN_FORMAT: RequestValidationErrorDefinition(
         message="ssn must contain nine digits.",
@@ -111,6 +105,18 @@ ERRORS: dict[ErrorCode, ErrorDefinition] = {
     ErrorCode.SERVICE_UNAVAILABLE: ErrorDefinition(
         message="The service is temporarily unavailable.",
         status_code=HTTPStatus.SERVICE_UNAVAILABLE,
+    ),
+    ErrorCode.INVALID_SOURCE_RESPONSE: ErrorDefinition(
+        message="The income source returned an invalid response.",
+        status_code=HTTPStatus.BAD_GATEWAY,
+    ),
+    ErrorCode.SOURCE_UNAVAILABLE: ErrorDefinition(
+        message="The income source is temporarily unavailable.",
+        status_code=HTTPStatus.SERVICE_UNAVAILABLE,
+    ),
+    ErrorCode.SOURCE_TIMEOUT: ErrorDefinition(
+        message="The income source did not respond in time.",
+        status_code=HTTPStatus.GATEWAY_TIMEOUT,
     ),
 }
 

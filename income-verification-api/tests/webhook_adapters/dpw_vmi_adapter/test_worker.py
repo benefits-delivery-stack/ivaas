@@ -16,8 +16,9 @@ from dpw_vmi_adapter.forwarding import ProgramResponse
 from dpw_vmi_adapter.models import DeliveryStatus, DpwVmiDocumentDelivery
 from dpw_vmi_adapter.s3_delivery import CopyFailure
 from dpw_vmi_adapter.worker import Claim, claim_due_delivery, process_due_deliveries
+from ivaas_core.api import LogField
 
-from income_verification.request_context import JsonLogFormatter, LogField
+from income_verification.log_redaction import JsonLogFormatter
 
 
 @pytest.fixture

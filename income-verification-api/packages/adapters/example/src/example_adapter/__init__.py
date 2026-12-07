@@ -12,13 +12,14 @@ from ivaas_core import (
     IncomeSourceAdapter,
     SourceIncome,
     VerificationContext,
-    VerificationRequest,
 )
+
+from example_adapter.schemas import VerificationRequest
 
 logger = logging.getLogger(__name__)
 
 
-class ExampleAdapter(IncomeSourceAdapter):
+class ExampleAdapter(IncomeSourceAdapter[VerificationRequest, VerificationContext]):
     """
     For example and testing purposes only.
 

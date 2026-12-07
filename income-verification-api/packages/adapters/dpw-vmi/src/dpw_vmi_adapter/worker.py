@@ -9,12 +9,12 @@ from django.apps import apps
 from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
+from ivaas_core.api import LogField
 
 from dpw_vmi_adapter.apps import DpwVmiAdapterConfig
 from dpw_vmi_adapter.forwarding import forward_webhook
 from dpw_vmi_adapter.models import DeliveryStatus, DpwVmiDocumentDelivery
 from dpw_vmi_adapter.s3_delivery import CopyFailure, copy_document
-from income_verification.request_context import LogField
 
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 6

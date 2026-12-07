@@ -4,13 +4,13 @@ import logging
 from uuid import uuid4
 
 from django.http import HttpRequest
+from ivaas_core.api import get_api_authentication, register_exception_handlers
 from ninja import Body, NinjaAPI
 
 from example_webhook_adapter.security import ExampleWebhookKey
-from income_verification.api import api_authentication
-from income_verification.api_errors import register_exception_handlers
 
 logger = logging.getLogger(__name__)
+api_authentication = get_api_authentication()
 
 api = NinjaAPI(
     urls_namespace="example_webhook",

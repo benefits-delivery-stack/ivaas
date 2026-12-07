@@ -17,7 +17,7 @@ from dpw_vmi_adapter.forwarding import ProgramResponse
 from dpw_vmi_adapter.models import DeliveryStatus, DpwVmiDocumentDelivery
 from dpw_vmi_adapter.signing import sign
 
-from income_verification.request_context import JsonLogFormatter
+from income_verification.log_redaction import JsonLogFormatter
 
 WEBHOOK_PATH = "/dpw-vmi/v1/income-report"
 WEBHOOK_URL = f"/api{WEBHOOK_PATH}"
@@ -86,10 +86,11 @@ def forward_webhook_mock(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 @pytest.fixture
 def dpw_vmi_adapter() -> Iterator[None]:
+    installed_apps = [app for app in settings.INSTALLED_APPS if app not in settings.ADAPTERS]
     with (
         override_settings(
             ROOT_URLCONF="tests.webhook_adapters.dpw_vmi_adapter.urls",
-            WEBHOOK_ADAPTERS={
+            ADAPTERS={
                 "dpw_vmi_adapter": {
                     "enabled": True,
                     "config": {
@@ -102,9 +103,7 @@ def dpw_vmi_adapter() -> Iterator[None]:
             },
             PROGRAMS=PROGRAMS,
         ),
-        override_settings(
-            INSTALLED_APPS=list(dict.fromkeys([*settings.INSTALLED_APPS, "dpw_vmi_adapter"]))
-        ),
+        override_settings(INSTALLED_APPS=[*installed_apps, "dpw_vmi_adapter"]),
     ):
         yield
 
@@ -731,7 +730,7 @@ def test_webhook_timestamp_window_is_configurable(
     monkeypatch.setattr("dpw_vmi_adapter.security.time.time", lambda: SIGNED_AT + 301)
     with (
         override_settings(
-            WEBHOOK_ADAPTERS={
+            ADAPTERS={
                 "dpw_vmi_adapter": {
                     "enabled": True,
                     "config": {

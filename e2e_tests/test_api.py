@@ -11,7 +11,7 @@ import pytest
 
 from e2e_test_client import ApiRequest, RecordProperty, check_connection, request_json
 
-type NoIncomeCase = tuple[Path, set[str]]
+type NoIncomeCase = tuple[Path, str]
 
 
 def test_health(base_url: str) -> None:
@@ -79,15 +79,20 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         if not isinstance(request_file, str) or not request_file:
             pytest.fail("Each no-income case must specify requestFile.", pytrace=False)
         expected = case.get("expectedSources")
-        if not isinstance(expected, dict) or not expected:
-            pytest.fail("Each case must specify a nonempty expectedSources object.", pytrace=False)
+        if not isinstance(expected, dict) or len(expected) != 1:
+            pytest.fail("Each case must specify exactly one expected source.", pytrace=False)
         for source_id, result in expected.items():
-            if not source_id or not isinstance(result, dict) or result.get("status") != "NO_DATA":
+            if (
+                not isinstance(source_id, str)
+                or not source_id
+                or not isinstance(result, dict)
+                or result.get("status") != "NO_DATA"
+            ):
                 pytest.fail(
                     "Each expected source must have a nonempty ID and status NO_DATA.",
                     pytrace=False,
                 )
-        parameters.append((Path(cases_path).parent / request_file, set(expected)))
+        parameters.append((Path(cases_path).parent / request_file, next(iter(expected))))
         names.append(name)
     metafunc.parametrize("no_income_case", parameters, ids=names)
 
@@ -117,19 +122,9 @@ def test_no_income(
     except KeyError, TypeError, ValueError, AttributeError:
         pytest.fail("Verification response has no valid verificationId.", pytrace=False)
     record_property("verification_id", str(verification_id))
-    sources = body.get("sources")
-    assert isinstance(sources, list), "Verification response has no sources list."
-    _, expected_sources = no_income_case
-    assert len(sources) == len(expected_sources), "Unexpected number of source results."
-    seen: set[str] = set()
-    for source in sources:
-        assert isinstance(source, dict), "Each source result must be a JSON object."
-        source_id = source.get("sourceId")
-        assert isinstance(source_id, str), "Each source result must have a string sourceId."
-        assert source_id in expected_sources, "Unexpected source in verification response."
-        assert source_id not in seen, "Duplicate source in verification response."
-        seen.add(source_id)
-        assert source.get("status") == "NO_DATA", "Expected NO_DATA from each configured source."
-        assert source.keys() >= {"rawIncome", "retrievedAt"}, "Missing income or retrieval fields."
-        assert source["rawIncome"] is None, "Expected null rawIncome."
-        assert source["retrievedAt"] is None, "Expected null retrievedAt."
+    _, expected_source = no_income_case
+    assert body.get("sourceId") == expected_source, "Unexpected source in verification response."
+    assert body.get("status") == "NO_DATA", "Expected NO_DATA from the configured source."
+    assert body.keys() >= {"rawIncome", "retrievedAt"}, "Missing income or retrieval fields."
+    assert body["rawIncome"] is None, "Expected null rawIncome."
+    assert body["retrievedAt"] is None, "Expected null retrievedAt."

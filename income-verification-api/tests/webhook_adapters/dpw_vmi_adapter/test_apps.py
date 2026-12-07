@@ -27,7 +27,7 @@ def test_default_webhook_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DPW_VMI_S3_INBOX_PREFIX", raising=False)
     monkeypatch.delenv("COBEES_VMI_MANAGED_FILE_DELIVERY_ENABLED", raising=False)
     settings = run_path(settings_module.__file__)
-    configuration = settings["WEBHOOK_ADAPTERS"]["dpw_vmi_adapter"]["config"]
+    configuration = settings["ADAPTERS"]["dpw_vmi_adapter"]["config"]
     assert configuration["webhook_timestamp_max_age_seconds"] == 300
     assert configuration["program_timeout_seconds"] == 30
     assert configuration["s3_inbox_prefix"] == ""
@@ -56,7 +56,7 @@ def test_invalid_webhook_configuration_fails_startup(
     app_config = DpwVmiAdapterConfig("dpw_vmi_adapter", import_module("dpw_vmi_adapter"))
     with (
         override_settings(
-            WEBHOOK_ADAPTERS={
+            ADAPTERS={
                 "dpw_vmi_adapter": {
                     "enabled": True,
                     "config": {
@@ -91,7 +91,7 @@ def test_managed_delivery_requires_source_bucket() -> None:
     with (
         override_settings(
             PROGRAMS=programs,
-            WEBHOOK_ADAPTERS={
+            ADAPTERS={
                 "dpw_vmi_adapter": {
                     "enabled": True,
                     "config": {

@@ -7,22 +7,21 @@ from typing import cast
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from jwt.algorithms import RSAAlgorithm
-from jwt.types import JWKDict
-
-from income_verification.security import (
+from ivaas_core.api import (
     AuthenticationFailure,
     AuthenticationInfrastructureFailure,
     AuthFailureReason,
     AuthorizationFailure,
 )
-from income_verification.security.authentication import (
+from ivaas_core.api.authentication import (
     AccessTokenVerifier,
     ConfiguredProgramResolver,
     ProgramAuthenticator,
     VerifiedClient,
 )
-from income_verification.security.cognito import CognitoAccessTokenVerifier, SigningKeyProvider
+from ivaas_core.api.cognito import CognitoAccessTokenVerifier, SigningKeyProvider
+from jwt.algorithms import RSAAlgorithm
+from jwt.types import JWKDict
 
 ISSUER = "https://cognito-idp.us-west-2.amazonaws.com/test-pool"
 JWKS_URL = f"{ISSUER}/.well-known/jwks.json"
