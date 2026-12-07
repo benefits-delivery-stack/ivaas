@@ -91,7 +91,7 @@ def test_managed_delivery_requires_source_bucket() -> None:
     with (
         override_settings(
             PROGRAMS=programs,
-            WEBHOOK_ADAPTERS={
+            ADAPTERS={
                 "dpw_vmi_adapter": {
                     "enabled": True,
                     "config": {
