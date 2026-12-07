@@ -6,22 +6,34 @@ Public webhook adapter for Digital Public Works Verify My Income (VMI).
 
 ### Adapter
 
-| Field | Description | Type / expected value |
-| --- | --- | --- |
-| `enabled` | Whether or not the adapter is enabled | Boolean, e.g. `True` |
-| `webhook_path` | The URL where the adapter expects to reveive webhook events | URL path string, e.g. `/dpw-vmi/v1/income-report` |
-| `webhook_api_key` | The API key the adapter uses to verify the signature of incoming webhook events | Non-empty string |
-| `webhook_timestamp_max_age_seconds` | The maximum allowed age for a webhook event| Positive integer, e.g. `300` |
-| `program_timeout_seconds` | The maximum time IVaaS will wait for a program's response to a forwarded webhook | Positive integer, e.g. `30` |
-| `s3_inbox_prefix` | The configured directory prefix that must correspond to the DPW directory configuration at onboarding | String, e.g. `incoming/` |
+| Field                               | Description                                                                                           | Type / expected value                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `enabled`                           | Whether or not the adapter is enabled                                                                 | Boolean, e.g. `True`                                   |
+| `webhook_path`                      | The URL where the adapter expects to reveive webhook events                                           | URL path string, e.g. `/dpw-vmi/v1/income-report`      |
+| `webhook_api_key`                   | The API key the adapter uses to verify the signature of incoming webhook events                       | Non-empty string                                       |
+| `webhook_timestamp_max_age_seconds` | The maximum allowed age for a webhook event                                                           | Positive integer, e.g. `300`                           |
+| `program_timeout_seconds`           | The maximum time IVaaS will wait for a program's response to a forwarded webhook                      | Positive integer, e.g. `30`                            |
+| `s3_inbox_prefix`                   | The configured directory prefix that must correspond to the DPW directory configuration at onboarding | String, e.g. `incoming/`                               |
+| `s3_inbox_bucket`                   | IVaaS-owned bucket where DPW uploads files for managed delivery                                       | Non-empty bucket name when managed delivery is enabled |
+| `s3_endpoint_url`                   | Optional S3 endpoint override for local FakeCloud testing; leave empty for AWS                        | URL or empty string                                    |
 
 ### Program
 
-| Field | Description| Type / expected value |
-| --- |--- | --- |
-| `webhook_url` | The URL where the program expects to receive webhook events| HTTPS URL, e.g. `https://program.example/vmi-webhooks`; HTTP allowed when Django debug mode is enabled |
-| `webhook_signing_key` | The key used to sign webhook events sent from IVaaS to the program | Non-empty string |
-| `managed_vmi_file_delivery_enabled` | Whether IVaaS acts as an intermediary for file delivery, or if DPW delivers files directly to the program | Boolean, e.g. `False` |
+| Field                               | Description                                                                                               | Type / expected value                                                                                  |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `webhook_url`                       | The URL where the program expects to receive webhook events                                               | HTTPS URL, e.g. `https://program.example/vmi-webhooks`; HTTP allowed when Django debug mode is enabled |
+| `webhook_signing_key`               | The key used to sign webhook events sent from IVaaS to the program                                        | Non-empty string                                                                                       |
+| `managed_vmi_file_delivery_enabled` | Whether IVaaS acts as an intermediary for file delivery, or if DPW delivers files directly to the program | Boolean, e.g. `False`                                                                                  |
+| `s3_destination_bucket`             | Program bucket receiving files copied from the IVaaS inbox                                                | Non-empty bucket name when managed delivery is enabled                                                 |
+| `s3_destination_region`             | AWS region of the program bucket                                                                          | Non-empty region when managed delivery is enabled                                                      |
+| `s3_destination_prefix`             | Object-key prefix allowed in the program bucket                                                           | Non-empty prefix when managed delivery is enabled                                                      |
+
+The adapter settings use `DPW_VMI_S3_INBOX_PREFIX`, `DPW_VMI_S3_INBOX_BUCKET`, and
+`DPW_VMI_S3_ENDPOINT_URL`.
+
+With managed delivery enabled, IVaaS acknowledges a valid `TransmissionComplete` after storing a
+delivery row. A separate worker copies the file to the program bucket under the same object key,
+then forwards the original webhook body to the program. Each external stage has its own retry count.
 
 ## Webhook URL
 
@@ -61,12 +73,15 @@ root [Makefile](../../../../Makefile) for convenience.
 ### AWS Integration
 
 Since the DPW VMI adapter is designed to use AWS S3 for file transfers, there are specific development and testing conveniences:
-* `make vmi-s3-upload`: Upload a fake file to the S3 inbox under the provided `OBJECT_KEY`
-* `make vmi-s3-head`: Show metadata for the uploaded fake file at the provided `OBJECT_KEY`
+
+- `make vmi-s3-upload`: Upload a fake file to the S3 inbox under the provided `OBJECT_KEY`
+- `make vmi-s3-head`: Show metadata for the uploaded fake file at the provided `OBJECT_KEY`
+- `make vmi-process-deliveries`: Process due delivery rows and exit
 
 These rely on the FakeCloud AWS mocking that is configured at the IVaaS repository root.
 
 If you prefer to set up a local aws profile and run additional aws cli commands yourself, set one up as follows:
+
 ```
 aws configure set aws_access_key_id test --profile ivaas-local
 aws configure set aws_secret_access_key test --profile ivaas-local
@@ -78,8 +93,15 @@ aws configure set endpoint_url http://localhost:4566 --profile ivaas-local
 
 To smoke test the vmi-adapter locally, incoming webhook events can be simulated, which can be passed to a [mock receiver](./scripts/mock_webhook_receiver.py).
 
-1. Ensure that the [local .adapters](../../../config/settings.py) URL and Signing Key configurations for the desired program are set to the values expected by the [mock receiver](./scripts/mock_webhook_receiver.py) (`_WEBHOOK_RECEIVER_URL` & `_SIGNING_KEY`)
-2. Start IVaaS (`make run` or `make up`)
-3. Start the mock receiver (`make vmi-webhook-listener-mock`)
-4. Send webhook messages to IVaaS with the corresponding make recipes (e.g. `make vmi-report-submission`, `make vmi-transmission-complete`)
-5. Verify traffic and logs of IVaaS and the mock receiver are as expected
+1. Run `make migrate`, then `make fakecloud-up vmi-webhook-listener-mock`.
+2. Start the API with `make run` in another terminal.
+3. Upload the file named by the sample event:
+   `make vmi-s3-upload OBJECT_KEY=VMI_00012345_20260513_ConfLALDH00100001.tar.gz`.
+4. Run `make vmi-transmission-complete` to store the delivery, then
+   `make vmi-process-deliveries` to copy the file and forward the webhook.
+5. Check for file and webhook success events in the worker logs, and inspect the receiver with
+   `docker compose logs --tail=20 program-webhook-mock`.
+
+For another run, use a new `confirmation_code` and matching `uri`/upload key in a copy of
+[`transmission-complete.json`](scripts/transmission-complete.json). Reposting the unchanged sample
+is treated as a duplicate and creates no new worker work.

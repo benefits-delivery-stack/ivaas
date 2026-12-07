@@ -53,6 +53,9 @@ PROGRAMS: Mapping[str, Mapping[str, Mapping[str, object]]] = {
             "managed_vmi_file_delivery_enabled": env.bool(
                 "COBEES_VMI_MANAGED_FILE_DELIVERY_ENABLED", default=False
             ),
+            "s3_destination_bucket": env.str("COBEES_VMI_S3_DESTINATION_BUCKET", default=""),
+            "s3_destination_region": env.str("COBEES_VMI_S3_DESTINATION_REGION", default=""),
+            "s3_destination_prefix": env.str("COBEES_VMI_S3_DESTINATION_PREFIX", default=""),
         },
     },
 }
@@ -195,6 +198,8 @@ ADAPTERS: Mapping[str, Mapping[str, object]] = {
             ),
             "program_timeout_seconds": env.int("DPW_VMI_PROGRAM_TIMEOUT_SECONDS", default=30),
             "s3_inbox_prefix": env.str("DPW_VMI_S3_INBOX_PREFIX", default=""),
+            "s3_inbox_bucket": env.str("DPW_VMI_S3_INBOX_BUCKET", default=""),
+            "s3_endpoint_url": env.str("DPW_VMI_S3_ENDPOINT_URL", default=""),
         },
     },
 }

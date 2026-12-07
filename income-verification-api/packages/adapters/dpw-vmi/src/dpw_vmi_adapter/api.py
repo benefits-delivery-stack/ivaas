@@ -211,6 +211,8 @@ def _handle_managed_transmission_complete(
     )
     if isinstance(object_key, HttpResponse):
         return object_key
+    if not object_key.startswith(configuration.program.s3_destination_prefix):
+        return _validation_error(request, "uri", "Must be under the program destination prefix.")
 
     try:
         delivery, acceptance = accept_document_delivery(

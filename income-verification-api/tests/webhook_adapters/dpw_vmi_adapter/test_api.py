@@ -386,6 +386,38 @@ def test_managed_s3_delivery_rejects_key_outside_configured_prefix(
 
 
 @pytest.mark.usefixtures("managed_vmi_file_delivery")
+def test_managed_s3_delivery_rejects_key_outside_program_prefix(
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    forward_webhook_mock: Mock,
+) -> None:
+    body = transmission_complete_body()
+    monkeypatch.setattr("dpw_vmi_adapter.security.time.time", lambda: SIGNED_AT)
+    configuration = apps.get_app_config("dpw_vmi_adapter")
+    assert isinstance(configuration, DpwVmiAdapterConfig)
+    original_program = configuration.program
+    configuration.program = replace(original_program, s3_destination_prefix="incoming/")
+    accept_mock = Mock()
+    monkeypatch.setattr("dpw_vmi_adapter.api.accept_document_delivery", accept_mock)
+    try:
+        response = client.post(
+            WEBHOOK_URL,
+            data=body,
+            content_type="application/json",
+            headers=signed_headers(body=body),
+        )
+    finally:
+        configuration.program = original_program
+
+    assert response.status_code == 400
+    assert response.json()["errors"] == [
+        {"field": "uri", "reason": "Must be under the program destination prefix."}
+    ]
+    accept_mock.assert_not_called()
+    forward_webhook_mock.assert_not_called()
+
+
+@pytest.mark.usefixtures("managed_vmi_file_delivery")
 @pytest.mark.parametrize("transmission_method", ["sftp", "json", "shared_email", "future_method"])
 def test_managed_program_rejects_unsupported_transmission_methods(
     client: Client,

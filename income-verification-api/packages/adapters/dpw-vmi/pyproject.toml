@@ -3,7 +3,12 @@ name = "dpw-vmi-adapter"
 version = "0.1.0"
 description = "Webhook adapter for Digital Public Works Verify My Income (VMI)."
 requires-python = ">=3.14.9"
-dependencies = ["django", "django-ninja", "ivaas-core"]
+dependencies = [
+    "boto3",
+    "django",
+    "django-ninja",
+    "ivaas-core",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14.0"]

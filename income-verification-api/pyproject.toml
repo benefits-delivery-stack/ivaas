@@ -40,6 +40,7 @@ adapters = [
 dev = [
     {include-group = "quality"},
     {include-group = "test"},
+    "boto3-stubs[s3]>=1.44.7",
     "django-stubs>=6.0.7",
     # Public adapters developed and tested in this repository.
     "dpw-vmi-adapter",

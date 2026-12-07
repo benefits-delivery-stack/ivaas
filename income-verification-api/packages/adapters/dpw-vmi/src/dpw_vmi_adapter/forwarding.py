@@ -24,11 +24,13 @@ class ProgramResponse:
         status_code: HTTP status to return unchanged to VMI.
         body: Response body, capped to protect the IVaaS worker.
         content_type: Program Content-Type when one was provided.
+        error_category: Safe send/read failure reason, when status alone is insufficient.
     """
 
     status_code: int
     body: bytes
     content_type: str | None
+    error_category: str | None = None
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -95,7 +97,7 @@ def forward_webhook(
     except (HTTPException, OSError) as error:
         return _log_send_failure(
             program.program_id,
-            ProgramResponse(504, b"", None),
+            ProgramResponse(504, b"", None, "network_failure"),
             error_type="network_failure",
             error=error,
             exc_info=True,
@@ -107,7 +109,7 @@ def forward_webhook(
         response.close()
         return _log_program_response_received(
             program.program_id,
-            ProgramResponse(502, b"", None),
+            ProgramResponse(502, b"", None, "redirect"),
             program_status_code=status_code,
             error_type="redirect",
         )
@@ -118,14 +120,14 @@ def forward_webhook(
     except HTTPException, OSError:
         return _log_program_response_received(
             program.program_id,
-            ProgramResponse(status_code, b"", None),
+            ProgramResponse(status_code, b"", None, "response_read_failed"),
             error_type="response_read_failed",
             exc_info=True,
         )
     if program_response is None:
         return _log_program_response_received(
             program.program_id,
-            ProgramResponse(status_code, b"", None),
+            ProgramResponse(status_code, b"", None, "response_too_large"),
             error_type="response_too_large",
         )
     return _log_program_response_received(program.program_id, program_response)
