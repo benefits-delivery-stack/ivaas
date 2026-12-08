@@ -1,4 +1,4 @@
-"""Idempotent baseline for an application database on Amazon RDS for PostgreSQL.
+"""Idempotent baseline for an application PostgreSQL database.
 
 Creates (or reconciles):
   * a custom schema owned by a migrator role
@@ -25,6 +25,7 @@ import sys
 import time
 from configparser import ConfigParser
 from dataclasses import dataclass
+from typing import Any
 
 import psycopg
 from psycopg import sql
@@ -134,9 +135,7 @@ def _master_credentials() -> tuple[str, str]:
             data = json.loads(secret_json)
             return data["username"], data["password"]
         except (json.JSONDecodeError, KeyError, TypeError) as exc:
-            raise SystemExit(
-                "DB_MASTER_SECRET must be JSON with 'username' and 'password' keys"
-            ) from exc
+            raise SystemExit("DB_MASTER_SECRET must be JSON with 'username' and 'password' keys") from exc
     user = os.environ.get("DB_MASTER_USER")
     password = os.environ.get("DB_MASTER_PASSWORD")
     if not user or not password:
@@ -153,29 +152,41 @@ def parse_args(argv: list[str] | None = None) -> Config:
     conn.add_argument("--host", default=os.environ.get("DB_HOST"))
     conn.add_argument("--port", type=int, default=int(os.environ.get("DB_PORT", "5432")))
     conn.add_argument("--dbname", default=os.environ.get("DB_NAME"))
-    conn.add_argument("--sslmode", default=os.environ.get("DB_SSLMODE", "verify-full"),
-                      choices=["allow", "prefer", "require", "verify-ca", "verify-full"],
-                      help="libpq sslmode (default verify-full). allow/prefer may connect without "
-                           "TLS and are meant only for local development")
+    conn.add_argument(
+        "--sslmode",
+        default=os.environ.get("DB_SSLMODE", "verify-full"),
+        choices=["allow", "prefer", "require", "verify-ca", "verify-full"],
+        help="libpq sslmode (default verify-full). allow/prefer may connect without "
+        "TLS and are meant only for local development",
+    )
     conn.add_argument("--sslrootcert", default=os.environ.get("DB_SSLROOTCERT", "/etc/ssl/certs/rds-global-bundle.pem"))
     conn.add_argument("--connect-retries", type=int, default=int(os.environ.get("DB_CONNECT_RETRIES", "5")))
 
     beh = p.add_argument_group("behaviour")
-    beh.add_argument("--enable-rds-iam", type=_str2bool,
-                     default=_env_bool("ENABLE_RDS_IAM", False))
-    beh.add_argument("--revoke-public-db-access", type=_str2bool,
-                     default=_env_bool("REVOKE_PUBLIC_DB_ACCESS", True),
-                     help="REVOKE ALL ON DATABASE ... FROM PUBLIC (default true)")
-    beh.add_argument("--dry-run", action=argparse.BooleanOptionalAction,
-                     default=_env_bool("DRY_RUN", False),
-                     help="connect read-only and print the SQL a real run would execute, "
-                          "without changing anything (env: DRY_RUN)")
-    beh.add_argument("--extensions", default=os.environ.get("EXTENSIONS", ""),
-                     help="comma-separated extensions to create, in dependency order "
-                          "(e.g. pgaudit,pg_trgm) (env: EXTENSIONS)")
-    beh.add_argument("--extension-schema", default=os.environ.get("EXTENSION_SCHEMA", "public"),
-                     help="schema for relocatable extensions; created if missing and added to "
-                          "login users' search_path (default public) (env: EXTENSION_SCHEMA)")
+    beh.add_argument("--enable-rds-iam", type=_str2bool, default=_env_bool("ENABLE_RDS_IAM", False))
+    beh.add_argument(
+        "--revoke-public-db-access",
+        type=_str2bool,
+        default=_env_bool("REVOKE_PUBLIC_DB_ACCESS", True),
+        help="REVOKE ALL ON DATABASE ... FROM PUBLIC (default true)",
+    )
+    beh.add_argument(
+        "--dry-run",
+        action=argparse.BooleanOptionalAction,
+        default=_env_bool("DRY_RUN", False),
+        help="connect read-only and print the SQL a real run would execute, without changing anything (env: DRY_RUN)",
+    )
+    beh.add_argument(
+        "--extensions",
+        default=os.environ.get("EXTENSIONS", ""),
+        help="comma-separated extensions to create, in dependency order (e.g. pgaudit,pg_trgm) (env: EXTENSIONS)",
+    )
+    beh.add_argument(
+        "--extension-schema",
+        default=os.environ.get("EXTENSION_SCHEMA", "public"),
+        help="schema for relocatable extensions; created if missing and added to "
+        "login users' search_path (default public) (env: EXTENSION_SCHEMA)",
+    )
 
     n = p.add_argument_group("names")
     n.add_argument("--schema", default=os.environ.get("APP_SCHEMA", "income_verification"))
@@ -245,11 +256,11 @@ class Runner:
         self.dry_run = dry_run
         self.statements: list[str] = []
 
-    def read(self, query: str, params: tuple = ()) -> psycopg.Cursor:
+    def read(self, query: str, params: tuple[object, ...] = ()) -> psycopg.Cursor[tuple[Any, ...]]:
         self.cur.execute(query, params)
         return self.cur
 
-    def write(self, query: sql.Composable) -> None:
+    def write(self, query: sql.SQL | sql.Composed) -> None:
         text = query.as_string(self.cur)
         self.statements.append(text)
         if self.dry_run:
@@ -305,7 +316,8 @@ def configure_user_settings(
     """
     run.write(
         sql.SQL("ALTER ROLE {} IN DATABASE {} SET search_path = {}").format(
-            sql.Identifier(user), sql.Identifier(dbname),
+            sql.Identifier(user),
+            sql.Identifier(dbname),
             sql.SQL(", ").join(sql.Identifier(s) for s in search_path),
         )
     )
@@ -334,9 +346,10 @@ def plan_extensions(run: Runner, cfg: Config) -> list[ExtensionCreate]:
     if PRELOAD_REQUIRED_EXTENSIONS.intersection(cfg.extensions):
         row = run.read("SELECT setting FROM pg_catalog.pg_settings WHERE name = 'shared_preload_libraries'").fetchone()
         if row is None:
-            log.warning("cannot read shared_preload_libraries (needs pg_read_all_settings); "
-                        "skipping the preload check for %s",
-                        ", ".join(sorted(PRELOAD_REQUIRED_EXTENSIONS.intersection(cfg.extensions))))
+            log.warning(
+                "cannot read shared_preload_libraries (needs pg_read_all_settings); skipping the preload check for %s",
+                ", ".join(sorted(PRELOAD_REQUIRED_EXTENSIONS.intersection(cfg.extensions))),
+            )
         else:
             preload_raw = row[0]
     preloaded = {lib.strip().strip('"') for lib in (preload_raw or "").split(",") if lib.strip()}
@@ -354,8 +367,10 @@ def plan_extensions(run: Runner, cfg: Config) -> list[ExtensionCreate]:
     planned: set[str] = set()
     for name in cfg.extensions:
         if preload_raw is not None and name in PRELOAD_REQUIRED_EXTENSIONS and name not in preloaded:
-            msg = (f"extension {name} needs '{name}' in shared_preload_libraries "
-                   f"(currently {preload_raw!r}); set it in the DB parameter group and reboot")
+            msg = (
+                f"extension {name} needs '{name}' in shared_preload_libraries "
+                f"(currently {preload_raw!r}); set it in the DB parameter group and reboot"
+            )
             if installed(name) is None:
                 raise RuntimeError(msg)
             log.warning("%s", msg)
@@ -364,8 +379,9 @@ def plan_extensions(run: Runner, cfg: Config) -> list[ExtensionCreate]:
         if current is not None:
             log.info("extension %s %s already installed in schema %s; not modified", name, current[1], current[0])
             if current[0] != cfg.extension_schema:
-                log.warning("extension %s is in schema %s, not %s; it is not moved",
-                            name, current[0], cfg.extension_schema)
+                log.warning(
+                    "extension %s is in schema %s, not %s; it is not moved", name, current[0], cfg.extension_schema
+                )
             continue
 
         avail = run.read(
@@ -409,26 +425,27 @@ def provision(conn: psycopg.Connection, cfg: Config) -> list[str]:
         run = Runner(cur, dry_run=cfg.dry_run)
         run.write(sql.SQL("SELECT pg_advisory_xact_lock(hashtextextended({}, 0))").format(sql.Literal(_LOCK_KEY)))
 
-        version_num, current_user, current_db = run.read(
-            "SELECT current_setting('server_version_num')::int, current_user, current_database()"
-        ).fetchone()
+        row = run.read("SELECT current_setting('server_version_num')::int, current_user, current_database()").fetchone()
+        if row is None:
+            raise RuntimeError("server returned no row for the version query")
+        version_num, current_user, current_db = row
         log.info("connected: server_version_num=%s user=%s db=%s", version_num, current_user, current_db)
         if version_num < 160000:
             raise RuntimeError("PostgreSQL 16+ required (17+ supported); WITH INHERIT/SET grant syntax is used")
         if version_num < 170000:
             log.warning("server is PostgreSQL %s; this tool targets 17+", version_num // 10000)
 
-        # --- rds_iam pre-check (fail before any change) -------------------- #
+        # rds_iam pre-check (fail before any change)
         if cfg.enable_rds_iam and not role_exists(run, RDS_IAM_ROLE):
             raise RuntimeError(
                 "ENABLE_RDS_IAM=true but the 'rds_iam' role does not exist "
                 "(not an RDS/Aurora instance, or IAM DB auth unsupported)."
             )
 
-        # --- extension pre-checks (fail before any change) ----------------- #
+        # extension pre-checks (fail before any change)
         extension_creates = plan_extensions(run, cfg)
 
-        # --- group roles --------------------------------------------------- #
+        # group roles
         ensure_group_role(run, n.migrator_role)
         ensure_group_role(run, n.app_role)
 
@@ -437,56 +454,71 @@ def provision(conn: psycopg.Connection, cfg: Config) -> list[str]:
         # role own the schema and to define its default privileges.
         grant_membership(run, n.migrator_role, current_user, inherit=False, set_=True)
 
-        # --- database-level privileges ------------------------------------ #
+        # database-level privileges
         db = sql.Identifier(current_db)
         if cfg.revoke_public_db_access:
             run.write(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(db))
-        run.write(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}, {}").format(
-            db, sql.Identifier(n.app_role), sql.Identifier(n.migrator_role)))
-        # Usually already revoked by default; enforce in case of drift.
+        run.write(
+            sql.SQL("GRANT CONNECT ON DATABASE {} TO {}, {}").format(
+                db, sql.Identifier(n.app_role), sql.Identifier(n.migrator_role)
+            )
+        )
+        # Revoked by default in newer PostgreSQL versions; enforce in case of drift.
         run.write(sql.SQL("REVOKE CREATE ON SCHEMA public FROM PUBLIC"))
 
-        # --- extensions, as the master user -------------------------------- #
+        # extensions, as the master user
         # On RDS most extensions can only be created by the master (rds_superuser),
         # so this runs before SET ROLE. Extension objects are owned by the master.
         if cfg.extensions:
             ext_schema = sql.Identifier(cfg.extension_schema)
-            exists = run.read("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = %s",
-                              (cfg.extension_schema,)).fetchone()
+            exists = run.read(
+                "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = %s", (cfg.extension_schema,)
+            ).fetchone()
             if exists is None:
                 run.write(sql.SQL("CREATE SCHEMA {}").format(ext_schema))
                 log.info("creating extension schema %s owned by %s", cfg.extension_schema, current_user)
-            run.write(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}, {}").format(
-                ext_schema, sql.Identifier(n.app_role), sql.Identifier(n.migrator_role)))
+            run.write(
+                sql.SQL("GRANT USAGE ON SCHEMA {} TO {}, {}").format(
+                    ext_schema, sql.Identifier(n.app_role), sql.Identifier(n.migrator_role)
+                )
+            )
             for ext in extension_creates:
                 stmt = sql.SQL("CREATE EXTENSION IF NOT EXISTS {}").format(sql.Identifier(ext.name))
                 if ext.schema:
                     stmt = sql.SQL("{} SCHEMA {}").format(stmt, sql.Identifier(ext.schema))
                 run.write(stmt)
 
-        # --- schema -------------------------------------------------------- #
+        # schema
         row = run.read(
             "SELECT pg_get_userbyid(nspowner) FROM pg_catalog.pg_namespace WHERE nspname = %s",
             (n.schema,),
         ).fetchone()
         if row is None:
-            run.write(sql.SQL("CREATE SCHEMA {} AUTHORIZATION {}").format(
-                sql.Identifier(n.schema), sql.Identifier(n.migrator_role)))
+            run.write(
+                sql.SQL("CREATE SCHEMA {} AUTHORIZATION {}").format(
+                    sql.Identifier(n.schema), sql.Identifier(n.migrator_role)
+                )
+            )
             log.info("creating schema %s owned by %s", n.schema, n.migrator_role)
         elif row[0] != n.migrator_role:
-            log.warning("schema %s owned by %s; transferring ownership to %s (objects inside are NOT reassigned)",
-                        n.schema, row[0], n.migrator_role)
-            run.write(sql.SQL("ALTER SCHEMA {} OWNER TO {}").format(
-                sql.Identifier(n.schema), sql.Identifier(n.migrator_role)))
+            log.warning(
+                "schema %s owned by %s; transferring ownership to %s (objects inside are NOT reassigned)",
+                n.schema,
+                row[0],
+                n.migrator_role,
+            )
+            run.write(
+                sql.SQL("ALTER SCHEMA {} OWNER TO {}").format(sql.Identifier(n.schema), sql.Identifier(n.migrator_role))
+            )
         else:
             log.info("schema %s exists, owned by %s", n.schema, n.migrator_role)
 
-        # --- schema + object privileges, as the migrator role -------------- #
+        # schema + object privileges, as the migrator role
         # The master holds the migrator role WITH INHERIT FALSE, so grants that
         # require ownership must be issued after SET ROLE.
         run.write(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(n.migrator_role)))
         s, app = sql.Identifier(n.schema), sql.Identifier(n.app_role)
-        for stmt in (
+        for template in (
             "REVOKE ALL ON SCHEMA {s} FROM PUBLIC",
             "GRANT USAGE ON SCHEMA {s} TO {app}",
             # Future objects created by the migrator role.
@@ -498,10 +530,10 @@ def provision(conn: psycopg.Connection, cfg: Config) -> list[str]:
             "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {s} TO {app}",
             "GRANT EXECUTE ON ALL ROUTINES IN SCHEMA {s} TO {app}",
         ):
-            run.write(sql.SQL(stmt).format(s=s, app=app))
+            run.write(sql.SQL(template).format(s=s, app=app))
         run.write(sql.SQL("RESET ROLE"))
 
-        # --- login users --------------------------------------------------- #
+        # login users
         if cfg.enable_rds_iam:
             app_login, migrator_login = n.app_iam_user, n.migrator_iam_user
             other_mode = (n.app_user, n.migrator_user)
@@ -529,8 +561,11 @@ def provision(conn: psycopg.Connection, cfg: Config) -> list[str]:
                 log.warning("user %s from the other auth mode still exists; not modified", user)
 
     if cfg.dry_run:
-        log.info("dry run complete: %d statements planned, nothing changed (rds_iam=%s)",
-                 len(run.statements), cfg.enable_rds_iam)
+        log.info(
+            "dry run complete: %d statements planned, nothing changed (rds_iam=%s)",
+            len(run.statements),
+            cfg.enable_rds_iam,
+        )
     else:
         log.info("provisioning complete (rds_iam=%s)", cfg.enable_rds_iam)
     return run.statements
@@ -551,23 +586,26 @@ def render_script(statements: list[str], cfg: Config) -> str:
 
 
 def connect(cfg: Config) -> psycopg.Connection:
-    kwargs: dict = dict(
-        host=cfg.host,
-        port=cfg.port,
-        dbname=cfg.dbname,
-        user=cfg.master_user,
-        password=cfg.master_password,
-        sslmode=cfg.sslmode,
-        connect_timeout=10,
-        application_name="db-baseline",
-        options="-c lock_timeout=15s -c statement_timeout=120s",
-    )
+    kwargs: dict[str, Any] = {
+        "host": cfg.host,
+        "port": cfg.port,
+        "dbname": cfg.dbname,
+        "user": cfg.master_user,
+        "password": cfg.master_password,
+        "sslmode": cfg.sslmode,
+        "connect_timeout": 10,
+        "application_name": "db-baseline",
+        "options": "-c lock_timeout=15s -c statement_timeout=120s",
+    }
     if cfg.sslrootcert:
         kwargs["sslrootcert"] = cfg.sslrootcert
 
     if cfg.sslmode in _PLAINTEXT_FALLBACK_SSLMODES:
-        log.warning("sslmode=%s may connect without TLS and does not verify the server certificate; "
-                    "use only for local development", cfg.sslmode)
+        log.warning(
+            "sslmode=%s may connect without TLS and does not verify the server certificate; "
+            "use only for local development",
+            cfg.sslmode,
+        )
     elif cfg.sslmode not in _VERIFYING_SSLMODES:
         log.warning("sslmode=%s encrypts but does not verify the server certificate", cfg.sslmode)
 
@@ -578,8 +616,13 @@ def connect(cfg: Config) -> psycopg.Connection:
         except psycopg.OperationalError as exc:
             if attempt == cfg.connect_retries:
                 raise
-            log.warning("connect attempt %d/%d failed (%s); retrying in %.0fs",
-                        attempt, cfg.connect_retries, str(exc).splitlines()[0], delay)
+            log.warning(
+                "connect attempt %d/%d failed (%s); retrying in %.0fs",
+                attempt,
+                cfg.connect_retries,
+                str(exc).splitlines()[0],
+                delay,
+            )
             time.sleep(delay)
             delay = min(delay * 2, 30)
     raise AssertionError("unreachable")
@@ -598,7 +641,9 @@ def main(argv: list[str] | None = None) -> int:
             if conn.pgconn.ssl_in_use:
                 log.info("connection encrypted with TLS (sslmode=%s)", cfg.sslmode)
             else:
-                log.warning("connection is NOT encrypted (sslmode=%s)", cfg.sslmode)
+                log.warning(
+                    "connection is NOT encrypted (sslmode=%s); credentials and SQL are sent in plaintext", cfg.sslmode
+                )
             conn.add_notice_handler(lambda d: log.debug("server notice: %s", d.message_primary))
             statements = provision(conn, cfg)
     except Exception:

@@ -10,9 +10,9 @@ from db_baseline.main import main, parse_args, provision
 from .conftest import MASTER_USER, Env
 
 
-# --------------------------------------------------------------------------- #
+# ---------------------------------------------------------------------------
 # helpers
-# --------------------------------------------------------------------------- #
+# ---------------------------------------------------------------------------
 def memberships(conn: psycopg.Connection, member: str) -> dict[str, tuple[bool, bool]]:
     # pg_auth_members keeps one row per grantor (e.g. the implicit CREATEROLE grant
     # plus an explicit one), so aggregate to the effective options per granted role.
@@ -36,20 +36,24 @@ def role(conn: psycopg.Connection, name: str) -> tuple[bool, bool] | None:
     return None if row is None else (row[0], row[1])
 
 
-def catalog_snapshot(env: Env) -> tuple:
+def catalog_snapshot(env: Env) -> tuple[object, ...]:
     """Everything db-baseline could touch, for before/after comparison."""
     with env.admin(env.dbname) as conn:
         names = list(env.names().values())
         return (
-            conn.execute("SELECT rolname, rolcanlogin FROM pg_roles WHERE rolname = ANY(%s) ORDER BY 1",
-                         (names,)).fetchall(),
+            conn.execute(
+                "SELECT rolname, rolcanlogin FROM pg_roles WHERE rolname = ANY(%s) ORDER BY 1", (names,)
+            ).fetchall(),
             conn.execute("SELECT nspname, nspowner, nspacl::text FROM pg_namespace ORDER BY 1").fetchall(),
             conn.execute("SELECT datacl::text FROM pg_database WHERE datname = %s", (env.dbname,)).fetchall(),
-            conn.execute("SELECT roleid, member, inherit_option, set_option FROM pg_auth_members ORDER BY 1, 2")
-                .fetchall(),
+            conn.execute(
+                "SELECT roleid, member, inherit_option, set_option FROM pg_auth_members ORDER BY 1, 2"
+            ).fetchall(),
             conn.execute("SELECT setrole, setconfig FROM pg_db_role_setting ORDER BY 1").fetchall(),
-            conn.execute("SELECT defaclrole, defaclnamespace, defaclobjtype, defaclacl::text "
-                         "FROM pg_default_acl ORDER BY 1, 2, 3").fetchall(),
+            conn.execute(
+                "SELECT defaclrole, defaclnamespace, defaclobjtype, defaclacl::text "
+                "FROM pg_default_acl ORDER BY 1, 2, 3"
+            ).fetchall(),
             conn.execute("SELECT extname, extnamespace FROM pg_extension ORDER BY 1").fetchall(),
         )
 
@@ -85,8 +89,9 @@ def test_password_mode_creates_expected_roles_and_is_idempotent(env: Env) -> Non
         assert memberships(conn, n["app_user"]) == {n["app_role"]: (True, False)}
         assert memberships(conn, n["migrator_user"]) == {n["migrator_role"]: (True, True)}
 
-        owner = conn.execute("SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = %s",
-                             (n["schema"],)).fetchone()
+        owner = conn.execute(
+            "SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = %s", (n["schema"],)
+        ).fetchone()
         assert owner == (n["migrator_role"],)
 
 
@@ -98,8 +103,7 @@ def test_iam_mode_grants_rds_iam_and_is_idempotent(env: Env) -> None:
     with env.admin(env.dbname) as conn:
         assert role(conn, n["app_user"]) is None
         assert memberships(conn, n["app_iam_user"]) == {n["app_role"]: (True, False), "rds_iam": (True, False)}
-        assert memberships(conn, n["migrator_iam_user"]) == {
-            n["migrator_role"]: (True, True), "rds_iam": (True, False)}
+        assert memberships(conn, n["migrator_iam_user"]) == {n["migrator_role"]: (True, True), "rds_iam": (True, False)}
 
 
 def test_iam_mode_fails_without_rds_iam_and_changes_nothing(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -127,7 +131,9 @@ def test_migrator_ddl_is_group_owned_and_app_gets_crud_only(env: Env) -> None:
     with env.connect(n["migrator_user"], "mig-pw") as conn:
         # Per-user settings: session runs as the group role; app schema first, then extensions.
         assert conn.execute("SELECT current_user, current_setting('search_path')").fetchone() == (
-            n["migrator_role"], f"{n['schema']}, public")
+            n["migrator_role"],
+            f"{n['schema']}, public",
+        )
         conn.execute("CREATE TABLE widgets (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text)")
 
     with env.connect(n["app_user"], "app-pw") as conn:
@@ -142,7 +148,8 @@ def test_migrator_ddl_is_group_owned_and_app_gets_crud_only(env: Env) -> None:
 
     with env.admin(env.dbname) as conn:
         assert conn.execute("SELECT tableowner FROM pg_tables WHERE tablename = 'widgets'").fetchone() == (
-            n["migrator_role"],)
+            n["migrator_role"],
+        )
 
 
 def test_existing_tables_get_grants_on_rerun(env: Env) -> None:
@@ -151,13 +158,17 @@ def test_existing_tables_get_grants_on_rerun(env: Env) -> None:
     assert main(env.argv()) == 0
     with env.connect() as conn:
         conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(n["migrator_role"])))
-        conn.execute(sql.SQL("ALTER DEFAULT PRIVILEGES IN SCHEMA {} REVOKE ALL ON TABLES FROM {}").format(
-            sql.Identifier(n["schema"]), sql.Identifier(n["app_role"])))
+        conn.execute(
+            sql.SQL("ALTER DEFAULT PRIVILEGES IN SCHEMA {} REVOKE ALL ON TABLES FROM {}").format(
+                sql.Identifier(n["schema"]), sql.Identifier(n["app_role"])
+            )
+        )
         conn.execute(sql.SQL("CREATE TABLE {}.legacy (i int)").format(sql.Identifier(n["schema"])))
     assert main(env.argv()) == 0
     with env.admin(env.dbname) as conn:
-        assert conn.execute("SELECT has_table_privilege(%s, %s, 'INSERT')",
-                            (n["app_role"], f"{n['schema']}.legacy")).fetchone() == (True,)
+        assert conn.execute(
+            "SELECT has_table_privilege(%s, %s, 'INSERT')", (n["app_role"], f"{n['schema']}.legacy")
+        ).fetchone() == (True,)
 
 
 # ---------------------------------------------------------------------------
@@ -184,7 +195,7 @@ def test_extensions_created_usable_and_idempotent(env: Env) -> None:
     with env.connect(n["migrator_user"], "mig-pw") as conn:
         conn.execute("CREATE TABLE people (email citext PRIMARY KEY)")
     with env.connect(n["app_user"], "app-pw") as conn:
-        conn.execute("INSERT INTO people VALUES ('a@example.com')")
+        conn.execute("INSERT INTO people VALUES ('A@Example.com')")
         assert conn.execute("SELECT count(*) FROM people WHERE email = 'a@example.com'").fetchone() == (1,)
         assert conn.execute("SELECT similarity('word', 'words') > 0").fetchone() == (True,)
 
@@ -195,7 +206,8 @@ def test_extensions_in_custom_schema(env: Env) -> None:
     assert extensions(env)["pg_trgm"] == "ext"
     with env.admin(env.dbname) as conn:
         assert conn.execute("SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'ext'").fetchone() == (
-            MASTER_USER,)
+            MASTER_USER,
+        )
         for r in (n["app_role"], n["migrator_role"]):
             assert conn.execute("SELECT has_schema_privilege(%s, 'ext', 'USAGE')", (r,)).fetchone() == (True,)
     set_password(env, n["app_user"], "app-pw")
@@ -310,7 +322,8 @@ def test_dry_run_output_is_a_runnable_script(env: Env, capsys: pytest.CaptureFix
     assert main(env.argv("--dry-run")) == 0
     script = capsys.readouterr().out
     assert script.splitlines()[0] == "-- db-baseline dry run"
-    assert "BEGIN;" in script and script.rstrip().endswith("COMMIT;")
+    assert "BEGIN;" in script
+    assert script.rstrip().endswith("COMMIT;")
 
     # Applying the printed script produces the same end state as a real run.
     with env.connect() as conn:

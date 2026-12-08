@@ -85,10 +85,13 @@ local-services-up: ## start local PostgreSQL and OAuth/JWKS services
 db-reset: ## recreate the local docker PostgreSQL database
 	$(COMPOSE) down --volumes
 	$(COMPOSE) up --wait postgres
+	$(COMPOSE) run db-baseline
+	$(COMPOSE) exec postgres psql -U postgres \
+		-c "ALTER ROLE iv_migrate PASSWORD 'iv_migrate_localdev';" -c "ALTER ROLE iv_app PASSWORD 'iv_app_localdev';"
 
 .PHONY: up
 up: ## start the local containerized application
-	$(COMPOSE) up --build --detach --wait
+	$(COMPOSE) up --build --detach --wait --remove-orphans
 
 .PHONY: down
 down: ## stop the local containerized application
@@ -96,7 +99,7 @@ down: ## stop the local containerized application
 
 .PHONY: docker-migrate
 docker-migrate: up ## apply migrations in the running api container
-	$(COMPOSE) exec $(DOCKER_API_NAME) python manage.py migrate
+	$(COMPOSE) run -e POSTGRES_USER=iv_migrate -e POSTGRES_PASSWORD=iv_migrate_localdev $(DOCKER_API_NAME) python manage.py migrate
 
 .PHONY: run
 run: local-services-up ## run the local development server
@@ -141,15 +144,20 @@ test-db-baseline: ## run db-baseline tests
 quality-fix: ## Apply available automatic fixes for python package quality violations
 	$(RUN_NO_SYNC) ruff format . ../e2e_tests
 	$(RUN_NO_SYNC) ruff check --fix . ../e2e_tests
+	cd db-baseline && uv run ruff check --fix .
+	cd db-baseline && uv run ruff format .
 
 .PHONY: quality-check
 quality-check: ## run all required checks
 	$(RUN_NO_SYNC) ruff format --check . ../e2e_tests
 	$(RUN_NO_SYNC) ruff check . ../e2e_tests
+	cd db-baseline && uv run ruff format --check .
+	cd db-baseline && uv run ruff check .
 	$(MANAGE) check
 	$(MANAGE) makemigrations --check --dry-run
 	$(LOCAL_RUN) mypy .
 	$(LOCAL_RUN) mypy ../e2e_tests
+	cd db-baseline && uv run mypy .
 
 .PHONY: django-secret-key
 django-secret-key: ## generate string for DJANGO_SECRET_KEY
