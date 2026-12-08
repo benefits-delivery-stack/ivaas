@@ -1,6 +1,6 @@
 # db-baseline
 
-Idempotent baseline for a PostgreSQL 17+ database: the application schema, group
+Idempotent baseline for a PostgreSQL database: the application schema, group
 roles and login users that need to exist before application migrations run.
 Intended to run as a one-off containerized job (e.g., ECS Fargate task), and
 safe to re-run, for example to add RDS IAM users to a database that was first
@@ -32,23 +32,21 @@ safe, two concurrent runs serialize, and a failure rolls back completely.
 
 Every option can be passed as a CLI flag or set as an environment variable. CLI flags take precedence.
 
-Consult `src/db_baseline/main.py` or run `uv run db-baseline --help` to review
-the available options.
+Run `uv run db-baseline --help` to review the available options.
 
 Exit codes: `0` success, `1` provisioning or configuration failure, `2` invalid CLI usage.
 Logs go to stderr. Stdout is reserved for dry-run SQL.
 
 ## Dry run
 
-```sh
-db-baseline --dry-run --enable-rds-iam false > plan.sql
-```
-
-A dry run connects in a **read-only transaction** (enforced by the server, so it
-cannot write) and reads the current catalog state. It then prints the exact
-statements a real run would execute, as a psql-runnable script.
+Adding the `--dry-run` flag runs `db-baseline` in a **read-only transaction**
+(enforced by the server, so it cannot write) and reads the current catalog
+state. It then prints the exact statements a real run would execute, as a
+psql-runnable script.
 
 ## Extensions
+
+Example:
 
 ```sh
 db-baseline --extensions pgaudit,pg_trgm,citext
@@ -63,7 +61,7 @@ fixes its schema, in which case that schema is used.
 
 The following commands can be run from this repository's root directory.
 
-To reset the database and run db-baseline against it, run:
+To reset the local Docker Compose database and run db-baseline against it, run:
 
 ```sh
 make db-reset
