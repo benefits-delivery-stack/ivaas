@@ -47,7 +47,6 @@ RUN addgroup --system --gid 1001 app \
         --home /home/app \
         app
 
-# COPY --from=builder --chown=root:root /app/.venv /app/.venv
 COPY --from=builder /app/.venv /app/.venv
 
 ENV PATH="/app/.venv/bin:${PATH}" \
