@@ -85,7 +85,7 @@ local-services-up: ## start local PostgreSQL and OAuth/JWKS services
 db-reset: ## recreate the local docker PostgreSQL database
 	$(COMPOSE) down --volumes
 	$(COMPOSE) up --wait postgres
-	$(COMPOSE) run db-baseline
+	@$(MAKE) --no-print-directory run-db-baseline
 	$(COMPOSE) exec postgres psql -U postgres \
 		-c "ALTER ROLE iv_migrate PASSWORD 'iv_migrate_localdev';" -c "ALTER ROLE iv_app PASSWORD 'iv_app_localdev';"
 
@@ -135,6 +135,14 @@ build-e2e-test-client-image: ## build the E2E test client image (override E2E_IM
 .PHONY: test-e2e-local
 test-e2e-local: E2E_ENV := --env-file e2e_tests/local.env
 test-e2e-local: test-e2e ## run E2E tests against the running local application and mock OAuth server
+
+.PHONY: run-db-baseline
+run-db-baseline: ## run db-baseline container
+	$(COMPOSE) run --build db-baseline
+
+.PHONY: run-db-baseline-check
+run-db-baseline-check: ## run db-baseline container (dry-run mode)
+	$(COMPOSE) run --build -e DRY_RUN=true db-baseline
 
 .PHONY: test-db-baseline
 test-db-baseline: ## run db-baseline tests

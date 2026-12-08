@@ -103,7 +103,6 @@ services:
       DB_SSLMODE: prefer
       DB_MASTER_USER: postgres
       DB_MASTER_PASSWORD: postgres
-      # DRY_RUN: true
       APP_SCHEMA: income_verification
       APP_ROLE: iv_readwrite
       MIGRATOR_ROLE: iv_owner

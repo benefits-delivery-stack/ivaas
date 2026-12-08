@@ -576,8 +576,8 @@ def render_script(statements: list[str], cfg: Config) -> str:
     header = [
         "-- db-baseline dry run",
         f"-- target: {cfg.host}:{cfg.port}/{cfg.dbname} as {cfg.master_user}",
-        f"-- enable_rds_iam={str(cfg.enable_rds_iam).lower()} "
-        f"revoke_public_db_access={str(cfg.revoke_public_db_access).lower()}",
+        f"-- enable_rds_iam={str(cfg.enable_rds_iam).lower()}",
+        f"-- revoke_public_db_access={str(cfg.revoke_public_db_access).lower()}",
         f"-- extensions={','.join(cfg.extensions) or '(none)'} extension_schema={cfg.extension_schema}",
         "-- Generated from the database's current state; re-run the dry run if that state changes.",
         "BEGIN;",
