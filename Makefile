@@ -136,6 +136,10 @@ build-e2e-test-client-image: ## build the E2E test client image (override E2E_IM
 test-e2e-local: E2E_ENV := --env-file e2e_tests/local.env
 test-e2e-local: test-e2e ## run E2E tests against the running local application and mock OAuth server
 
+.PHONY: test-db-baseline
+test-db-baseline: ## run db-baseline tests
+	cd db-baseline && ./run-tests.sh
+
 .PHONY: quality-fix
 quality-fix: ## Apply available automatic fixes for python package quality violations
 	$(RUN_NO_SYNC) ruff format . ../e2e_tests

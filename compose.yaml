@@ -91,5 +91,22 @@ services:
       interval: 1m
       timeout: 5s
       retries: 5
+  db-baseline:
+    build:
+      context: ./db-baseline
+    environment:
+      DB_HOST: postgres
+      DB_NAME: income_verification
+      DB_SSLMODE: prefer
+      DB_MASTER_USER: postgres
+      DB_MASTER_PASSWORD: postgres
+      DRY_RUN: true
+      APP_SCHEMA: income_verification
+      APP_ROLE: iv_readwrite
+      MIGRATOR_ROLE: iv_owner
+      APP_USER: iv_app
+      MIGRATOR_USER: iv_migrate
+    profiles:
+      - db-baseline
 volumes:
   postgres_data:
