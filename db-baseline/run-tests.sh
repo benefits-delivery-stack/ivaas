@@ -42,7 +42,7 @@ echo "Starting $PG_IMAGE as $PG_CONTAINER on 127.0.0.1:$PG_PORT..."
 docker run -d --name "$PG_CONTAINER" \
     -e POSTGRES_PASSWORD="$PG_PASSWORD" \
     -p "127.0.0.1:${PG_PORT}:5432" \
-    "$PG_IMAGE" -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null
+    "$PG_IMAGE" >/dev/null
 
 echo "Waiting for PostgreSQL (up to ${PG_READY_TIMEOUT}s)..."
 elapsed=0
