@@ -1,4 +1,4 @@
-"""Contract between the ivaas platform and income datasource adapters.
+"""Shared contracts and integration support for the ivaas platform and its adapters.
 
 Everything the application and adapters share lives here, and nothing else.
 """
@@ -17,13 +17,13 @@ from ivaas_core.exceptions import (
     SourceTimeout,
     SourceUnavailable,
     SubjectNotFound,
+    UnsupportedLookbackPeriod,
 )
 from ivaas_core.models import (
     LookbackPeriod,
     SourceIncome,
     SourceStatus,
     VerificationContext,
-    VerificationRequest,
 )
 
 __all__ = [
@@ -41,6 +41,6 @@ __all__ = [
     "SourceTimeout",
     "SourceUnavailable",
     "SubjectNotFound",
+    "UnsupportedLookbackPeriod",
     "VerificationContext",
-    "VerificationRequest",
 ]

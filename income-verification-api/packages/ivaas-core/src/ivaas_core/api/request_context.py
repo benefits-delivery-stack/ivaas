@@ -1,22 +1,19 @@
 """Request-scoped context exposed to application logging."""
 
-import json
 import logging
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 from enum import StrEnum
 from inspect import iscoroutinefunction, markcoroutinefunction
 from typing import cast
 
 from django.http import HttpRequest, HttpResponseBase
 
-from income_verification.correlation_id import (
+from ivaas_core.api.correlation_id import (
     CORRELATION_ID_HEADER_NAME,
     validated_correlation_id,
 )
-from income_verification.log_redaction import redacted_message
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +56,9 @@ class LogField(StrEnum):
     # Ephemeral ID for tracing one webhook request across network hops.
     WEBHOOK_REQUEST_ID = "webhook_request_id"
     PROGRAM_ID = "ivaas.program.id"
+    DELIVERY_ID = "delivery.id"
+    DELIVERY_STAGE = "delivery.stage"
+    DELIVERY_ATTEMPT = "delivery.attempt"
     APPLICATION_ID = "ivaas.application.id"
     VERIFICATION_ID = "ivaas.verification.id"
     SOURCE_ID = "ivaas.source.id"
@@ -77,12 +77,14 @@ def _update_request_log_context(**changes: str) -> None:
     _request_log_context.set(replace(context, **changes))
 
 
-def set_verification_log_context(application_id: str, verification_id: str) -> None:
-    """Add identifiers that only become available after request validation."""
-    _update_request_log_context(
-        application_id=application_id,
-        verification_id=verification_id,
-    )
+def set_verification_id(verification_id: str) -> None:
+    """Correlate logs for an accepted verification."""
+    _update_request_log_context(verification_id=verification_id)
+
+
+def set_application_id(application_id: str) -> None:
+    """Add the program's application identifier when supplied by an adapter."""
+    _update_request_log_context(application_id=application_id)
 
 
 def set_webhook_request_id(webhook_request_id: str) -> None:
@@ -131,30 +133,6 @@ class RequestContextFilter(logging.Filter):
         if context.verification_id is not None:
             setattr(record, LogField.VERIFICATION_ID.value, context.verification_id)
         return True
-
-
-class JsonLogFormatter(logging.Formatter):
-    """Serialize allowlisted fields with backup redaction for application messages."""
-
-    def format(self, record: logging.LogRecord) -> str:
-        payload: dict[str, object] = {
-            "timestamp": datetime.fromtimestamp(record.created, tz=UTC)
-            .isoformat(timespec="milliseconds")
-            .replace("+00:00", "Z"),
-            "level": record.levelname,
-            "logger": record.name,
-            "message": redacted_message(record),
-        }
-        for field in LogField:
-            if hasattr(record, field.value):
-                payload[field.value] = getattr(record, field.value)
-        if record.exc_info and record.exc_info[0] is not None:
-            payload[LogField.EXCEPTION_TYPE.value] = record.exc_info[0].__name__
-        # Exception messages, tracebacks, and raw stack_info are intentionally omitted.
-        return json.dumps(
-            payload,
-            separators=(",", ":"),
-        )
 
 
 class RequestContextMiddleware:

@@ -12,7 +12,7 @@ from dpw_vmi_adapter.programs import DpwVmiProgram, configured_programs
 PROGRAM_ID = "test-program"
 WEBHOOK_URL = "https://program.example/webhook"
 WEBHOOK_SIGNING_KEY = "test-webhook-signing-key"
-WEBHOOK_ADAPTERS = {
+ADAPTERS = {
     "dpw_vmi_adapter": {
         "enabled": True,
         "config": {
@@ -35,6 +35,9 @@ def program_configuration(
             "webhook_url": webhook_url,
             "webhook_signing_key": webhook_signing_key,
             "managed_vmi_file_delivery_enabled": managed_vmi_file_delivery_enabled,
+            "s3_destination_bucket": "destination-bucket",
+            "s3_destination_region": "us-east-1",
+            "s3_destination_prefix": "VMI_",
         },
     }
 
@@ -100,6 +103,19 @@ def test_configured_programs_requires_boolean_managed_delivery_flag(value: objec
 
 
 @pytest.mark.parametrize(
+    "name", ["s3_destination_bucket", "s3_destination_region", "s3_destination_prefix"]
+)
+def test_managed_program_requires_destination_configuration(name: str) -> None:
+    configuration = dict(program_configuration(managed_vmi_file_delivery_enabled=True)["dpw_vmi"])
+    configuration[name] = ""
+    with (
+        override_settings(PROGRAMS={PROGRAM_ID: {"dpw_vmi": configuration}}),
+        pytest.raises(ImproperlyConfigured, match=name),
+    ):
+        configured_programs()
+
+
+@pytest.mark.parametrize(
     "webhook_url",
     ["ftp://localhost/webhook", "http:///webhook", "http://user:password@localhost/webhook"],
 )
@@ -134,12 +150,18 @@ def test_configured_programs_returns_all_enrolled_programs() -> None:
             webhook_url=WEBHOOK_URL,
             webhook_signing_key=WEBHOOK_SIGNING_KEY,
             managed_vmi_file_delivery_enabled=False,
+            s3_destination_bucket="destination-bucket",
+            s3_destination_region="us-east-1",
+            s3_destination_prefix="VMI_",
         ),
         DpwVmiProgram(
             program_id="second-program",
             webhook_url="https://second.example/webhook",
             webhook_signing_key="second-webhook-signing-key",
             managed_vmi_file_delivery_enabled=False,
+            s3_destination_bucket="destination-bucket",
+            s3_destination_region="us-east-1",
+            s3_destination_prefix="VMI_",
         ),
     )
 
@@ -165,7 +187,7 @@ def test_app_ready_requires_exactly_one_program(
     app_config = DpwVmiAdapterConfig("dpw_vmi_adapter", app_module)
 
     with (
-        override_settings(PROGRAMS=programs, WEBHOOK_ADAPTERS=WEBHOOK_ADAPTERS),
+        override_settings(PROGRAMS=programs, ADAPTERS=ADAPTERS),
         pytest.raises(ImproperlyConfigured, match=error),
     ):
         app_config.ready()

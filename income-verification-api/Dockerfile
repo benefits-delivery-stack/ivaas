@@ -1,5 +1,5 @@
 # python:3.14.10-slim-trixie
-ARG PYTHON_IMAGE=python@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
+ARG PYTHON_IMAGE=python@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 # ghcr.io/astral-sh/uv:0.13.6
 ARG UV_IMAGE=ghcr.io/astral-sh/uv@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
 
@@ -7,13 +7,12 @@ FROM ${PYTHON_IMAGE} AS base
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends --only-upgrade \
-    base-files=13.8+deb13u8 \
-    libc-bin=2.41-12+deb13u5 \
-    libc6=2.41-12+deb13u5 \
-    libssl3t64=3.5.9-1~deb13u1 \
-    openssl-provider-legacy=3.5.9-1~deb13u1 \
-    openssl=3.5.9-1~deb13u1 \
-    zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
+    libssl3t64=3.5.10-1~deb13u1 \
+    libzstd1=1.5.7+dfsg-1+deb13u1 \
+    login.defs=1:4.17.4-2+deb13u1 \
+    openssl-provider-legacy=3.5.10-1~deb13u1 \
+    openssl=3.5.10-1~deb13u1 \
+    passwd=1:4.17.4-2+deb13u1 \
   && rm -rf /var/lib/apt/lists/*
 
 FROM ${UV_IMAGE} AS uv
@@ -73,7 +72,6 @@ COPY --from=builder \
 
 COPY --chown=django:django income_verification /api/income_verification
 COPY --chown=django:django config /api/config
-COPY --chown=django:django adapter_engine /api/adapter_engine
 COPY --chown=django:django manage.py /api/manage.py
 
 USER django

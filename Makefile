@@ -26,7 +26,7 @@ include $(API_DIR)/packages/adapters/dpw-vmi/Makefile
 #
 # For live adapter-app development, adapters must be checked out to the following directory
 ADAPTERS_CHECKOUT ?= ../iv-colorado-adapters
-ADAPTER_MODULES := $(abspath $(ADAPTERS_CHECKOUT))/adapters/*/
+ADAPTERS_DIRECTORY := $(abspath $(ADAPTERS_CHECKOUT))/adapters
 # Otherwise, adapters are installed via `make adapters-install`
 # ============================================================================
 
@@ -67,10 +67,7 @@ adapters-install: ## install landing-zone adapter wheels into the venv (no-op wh
 
 .PHONY: dev-adapters
 dev-adapters: ## live-develop adapters from the sibling checkout (cleanup: make sync)
-	@set -e; for d in $(ADAPTER_MODULES); do \
-		[ -d "$$d" ] || continue; \
-		( $(UV) pip install --python .venv/bin/python --no-deps -e "$$d" ); \
-	done
+	cd $(API_DIR) && custom-adapters/install.sh --editable-directory "$(ADAPTERS_DIRECTORY)"
 
 .PHONY: db-up
 db-up: ## start the local docker PostgreSQL database

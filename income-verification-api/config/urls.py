@@ -22,10 +22,9 @@ from income_verification.api import api
 
 urlpatterns = [
     path("api/", api.urls),
-    # Webhook adapter urls
     *[
         path("api/", include(f"{name}.urls"))
-        for name, declaration in settings.WEBHOOK_ADAPTERS.items()
+        for name, declaration in settings.ADAPTERS.items()
         if declaration["enabled"]
     ],
 ]

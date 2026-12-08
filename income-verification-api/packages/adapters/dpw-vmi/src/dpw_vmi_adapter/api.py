@@ -11,17 +11,17 @@ from django.apps import apps
 from django.conf import settings
 from django.db import Error as DjangoDatabaseError
 from django.http import HttpRequest, HttpResponse
+from ivaas_core.api import LogField, set_webhook_request_id
 from ninja import NinjaAPI
 
 from dpw_vmi_adapter.apps import DpwVmiAdapterConfig
 from dpw_vmi_adapter.forwarding import forward_webhook
 from dpw_vmi_adapter.security import DpwVmiAuthenticationError, DpwVmiSignature
 from dpw_vmi_adapter.services import DeliveryAcceptance, accept_document_delivery
-from income_verification.request_context import LogField, set_webhook_request_id
 
 logger = logging.getLogger(__name__)
 api = NinjaAPI(urls_namespace="dpw_vmi", docs_url=None, openapi_url=None)
-config = cast(Mapping[str, str], settings.WEBHOOK_ADAPTERS["dpw_vmi_adapter"]["config"])
+config = cast(Mapping[str, str], settings.ADAPTERS["dpw_vmi_adapter"]["config"])
 
 
 class DpwVmiEventType(StrEnum):
@@ -211,6 +211,8 @@ def _handle_managed_transmission_complete(
     )
     if isinstance(object_key, HttpResponse):
         return object_key
+    if not object_key.startswith(configuration.program.s3_destination_prefix):
+        return _validation_error(request, "uri", "Must be under the program destination prefix.")
 
     try:
         delivery, acceptance = accept_document_delivery(

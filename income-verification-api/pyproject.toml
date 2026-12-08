@@ -5,14 +5,12 @@ description = "Income Verification as a Service"
 readme = "README.md"
 requires-python = ">=3.14.9"
 dependencies = [
-    "django==6.0.9",
+    "django==6.1.4",
     "django-environ>=0.14.0",
     "django-ninja>=1.6.2",
     "ivaas-core",
     "psycopg[binary]==3.3.4",
     "pyjwt[crypto]>=2.13.0",
-    "pybreaker>=1.4.1",
-    "tenacity>=9.1.4",
     "uvicorn[standard]==0.52.2",
     "loggingredactor==0.0.7",
 ]
@@ -42,6 +40,7 @@ adapters = [
 dev = [
     {include-group = "quality"},
     {include-group = "test"},
+    "boto3-stubs[s3]>=1.44.7",
     "django-stubs>=6.0.7",
     # Public adapters developed and tested in this repository.
     "dpw-vmi-adapter",
@@ -115,7 +114,7 @@ testpaths = ["tests", "packages"]
 python_files = ["test_*.py"]
 
 [tool.coverage.run]
-source = ["income_verification", "adapter_engine", "ivaas_core"]
+source = ["example_adapter", "income_verification", "ivaas_core"]
 omit = ["*/migrations/*"]
 branch = true
 

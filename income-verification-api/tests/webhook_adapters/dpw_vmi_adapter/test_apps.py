@@ -27,7 +27,7 @@ def test_default_webhook_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DPW_VMI_S3_INBOX_PREFIX", raising=False)
     monkeypatch.delenv("COBEES_VMI_MANAGED_FILE_DELIVERY_ENABLED", raising=False)
     settings = run_path(settings_module.__file__)
-    configuration = settings["WEBHOOK_ADAPTERS"]["dpw_vmi_adapter"]["config"]
+    configuration = settings["ADAPTERS"]["dpw_vmi_adapter"]["config"]
     assert configuration["webhook_timestamp_max_age_seconds"] == 300
     assert configuration["program_timeout_seconds"] == 30
     assert configuration["s3_inbox_prefix"] == ""
@@ -56,7 +56,7 @@ def test_invalid_webhook_configuration_fails_startup(
     app_config = DpwVmiAdapterConfig("dpw_vmi_adapter", import_module("dpw_vmi_adapter"))
     with (
         override_settings(
-            WEBHOOK_ADAPTERS={
+            ADAPTERS={
                 "dpw_vmi_adapter": {
                     "enabled": True,
                     "config": {
@@ -71,5 +71,38 @@ def test_invalid_webhook_configuration_fails_startup(
             PROGRAMS=PROGRAMS,
         ),
         pytest.raises(ImproperlyConfigured, match=message),
+    ):
+        app_config.ready()
+
+
+def test_managed_delivery_requires_source_bucket() -> None:
+    app_config = DpwVmiAdapterConfig("dpw_vmi_adapter", import_module("dpw_vmi_adapter"))
+    programs = {
+        "test-program": {
+            "dpw_vmi": {
+                **PROGRAMS["test-program"]["dpw_vmi"],
+                "managed_vmi_file_delivery_enabled": True,
+                "s3_destination_bucket": "destination-bucket",
+                "s3_destination_region": "us-east-1",
+                "s3_destination_prefix": "VMI_",
+            }
+        }
+    }
+    with (
+        override_settings(
+            PROGRAMS=programs,
+            ADAPTERS={
+                "dpw_vmi_adapter": {
+                    "enabled": True,
+                    "config": {
+                        "webhook_api_key": "test-key",
+                        "webhook_timestamp_max_age_seconds": 300,
+                        "program_timeout_seconds": 10,
+                        "s3_inbox_bucket": "",
+                    },
+                }
+            },
+        ),
+        pytest.raises(ImproperlyConfigured, match="S3 inbox bucket"),
     ):
         app_config.ready()

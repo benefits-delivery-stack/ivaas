@@ -6,7 +6,8 @@ info:
   summary: Colorado's program-facing income verification as a service (IVaaS) API.
   description: |
     **STATUS: DRAFT / DEPRECATED:**
-    * Prefer the generated spec at /api/openapi.json in each environment.
+    * Prefer the generated IVaaS API spec at `/api/openapi.json` and each adapter's generated spec at `/api/<adapter>/<version>/openapi.json`.
+    * Each adapter defines its own verification request schema. The public example's schema is at `/api/example/v1/openapi.json`.
     * Until retired, any changes to this spec must be accompanied by application changes that will produce equivalent changes to the generated specs.
     * Details needing refinement marked with "TBD".
 
@@ -29,67 +30,6 @@ security:
   - ProgramOAuth2ClientCredentialsProduction: [ivaas/income.verify]
 
 paths:
-  /api/v1/income-verification:
-    post:
-      summary: Request income details
-      description: |
-        Creates a verification, returning its result in the same exchange. (TBD: Webhook option for asynchronous response.)
-
-        This is modelled as a creation (POST) rather than a retrieval (GET) deliberately. The operation
-        is not safe or cacheable: it produces an attempt record for audit, it may
-        be metered, and it may contact third-party sources. Repeated requests are not guaranteed free of side effects.
-
-        A `200` response carries a completed `VerificationResponse`.
-      parameters:
-        - $ref: "#/components/parameters/CorrelationId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/VerificationRequest"
-            examples:
-              minimum:
-                summary: Minimum set of required fields
-                value:
-                  applicationId: "APP-2026-004471" # TBD: could we just leverage the verificationId, even if requires some development on the program side to map it to an internal ID?
-                  firstName: "John"
-                  lastName: "Doe"
-                  last4Ssn: "1234"
-                  lookbackPeriod:
-                    startDate: "2026-01-01"
-                    endDate: "2026-06-30"
-              strict:
-                summary: Complete set of fields for data sources with more strict requirements
-                value:
-                  applicationId: "APP-2026-004471"
-                  firstName: "John"
-                  lastName: "Doe"
-                  ssn: "123001234"
-                  lookbackPeriod:
-                    startDate: "2026-01-01"
-                    endDate: "2026-06-30"
-      responses:
-        "200":
-          description: Verification completed.
-          headers:
-            Correlation-Id:
-              $ref: "#/components/headers/CorrelationId"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/VerificationResponse"
-        "400":
-          $ref: "#/components/responses/Error"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Error"
-        "500":
-          $ref: "#/components/responses/Error"
-        "503":
-          $ref: "#/components/responses/Error"
-
   /api/v1/test-connection:
     get:
       summary: Verify authenticated connectivity
@@ -246,65 +186,6 @@ components:
             $ref: "#/components/schemas/Error"
 
   schemas:
-    # Request
-    VerificationRequest:
-      type: object
-      description: |
-        TBD: Deliberately barebones, as this requires further discovery. Encryption mechanism and decision pending.
-        Additionally, will likely need to reflect a lookback period, etc. All TBD at the time of drafting.
-
-        Data sources differ in what they require, and the sources configured for a program determine which fields are required.
-        If a specific program's requested datasource requires an argument that is not sent, it will result in an error.
-
-        Domain rules: (TBD: enumerate the sourceIds that each field is required by)
-        * Exactly one of `ssn` or `last4Ssn` must be present, depending on the needs of the intended downstream data source.
-      required: [applicationId, firstName, lastName, lookbackPeriod]
-      properties:
-        applicationId:
-          type: string
-          minLength: 1
-          maxLength: 128
-          pattern: '^[\x20-\x7E]+$'
-          description: |
-            The program's own identifier for the claimant's benefits application this verification supports.
-            Recorded for audit purposes and not echoed on the response.
-
-            Opaque to this service. One application may have many verifications over time, so this
-            is not an identifier for a single request.
-
-            Must not carry claimant PII, as it appears in logs.
-        firstName:
-          type: string
-          minLength: 1
-          maxLength: 256
-          pattern: '^[^\x00-\x1F\x7F]+$'
-          description: Claimant's legal first name.
-        lastName:
-          type: string
-          minLength: 1
-          maxLength: 256
-          pattern: '^[^\x00-\x1F\x7F]+$'
-          description: Claimant's legal last name.
-        ssn:
-          type: string
-          pattern: "^[0-9]{9}$"
-          description: |
-            The claimant's full SSN, nine digits, no separators.
-
-            Mutually exclusive with `last4Ssn`.
-        last4Ssn:
-          type: string
-          pattern: "^[0-9]{4}$"
-          description: |
-            Last four digits of the claimant's SSN.
-
-            Mutually exclusive with `ssn`. Required by {TBD SourceIds}
-        lookbackPeriod:
-          $ref: "#/components/schemas/LookbackPeriod"
-      oneOf:
-        - required: [ssn]
-        - required: [last4Ssn]
-
     LookbackPeriod:
       type: object
       description: |
@@ -328,25 +209,35 @@ components:
     VerificationResponse:
       type: object
       description: |
-        A verification attempt and, once terminal, its result.
+        A completed verification and its result from one income source.
 
-        The envelope is stable and specified; the income payload it carries is not yet
-        defined. Clients should be written against the envelope.
-      required: [verificationId]
+        The response fields are stable and specified; the income payload it carries is
+        source-specific.
+      required: [verificationId, sourceId, status, retrievedAt, rawIncome]
       properties:
         verificationId:
           $ref: "#/components/schemas/VerificationId"
-        sources:
-          type: array
+        sourceId:
+          type: string
+          minLength: 1
+          description: Identifier declared by the income source adapter.
+        status:
+          type: string
+          enum: [OK, NO_DATA]
+        retrievedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When this service obtained the data. An instant, or null without data.
+        rawIncome:
           description: |
-            One entry per source consulted, each carrying that source's provenance and the
-            income it returned. Populated even when a source failed or returned nothing.
+            The raw income this source reported, as returned by the adapter.
 
-            Partial success is normal with multiple sources, so this is not an optional
-            diagnostic. Eligibility determinations get appealed, and answering "where did
-            this figure come from, and as of when was it true" is an audit obligation.
-          items:
-            $ref: "#/components/schemas/SourceResult"
+            Shape and contents are adapter-specific; IVaaS passes them through unchanged.
+
+            Null unless `status` is `OK`.
+          anyOf:
+            - $ref: "#/components/schemas/RawIncome"
+            - type: "null"
 
     VerificationId:
       type: string
@@ -377,32 +268,6 @@ components:
           description: |
             Used to verify that the intended environment was reached
 
-    SourceResult:
-      type: object
-      description: |
-        Returned income data from a specific data source.
-      required: [sourceId, status, retrievedAt]
-      properties:
-        sourceId:
-          type: string
-          minLength: 1
-          description: Identifier declared by the income source adapter.
-        status:
-          type: string
-          enum: [OK, NO_DATA, UNAVAILABLE, ERROR]
-        retrievedAt:
-          type: string
-          format: date-time
-          description: When this service obtained the data. An instant.
-        rawIncome:
-          description: |
-            The raw income this source reported, as returned by the adapter.
-
-            Shape and contents are adapter-specific; IVaaS passes them through unchanged.
-
-            Null unless `status` is `OK`.
-          $ref: "#/components/schemas/RawIncome"
-
     RawIncome:
       type: object
       description: |
@@ -424,13 +289,7 @@ components:
       properties:
         code:
           type: string
-          description: |
-            Enumerated identifier. This is what program client applications branch on.
-
-            TBD: the set of codes is not yet defined. It will become a closed `enum` once it is.
-
-            Programs must tolerate codes they do not recognise rather than hard-failing,
-            so that codes can be added without breaking existing integrations.
+          description: Stable machine-readable error code. Refer to each adapter's OpenAPI document for its list of codes.
         message:
           type: string
           description: |

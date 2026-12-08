@@ -2,11 +2,11 @@ from unittest.mock import patch
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
-
-from income_verification.security.configuration import (
+from ivaas_core.api.configuration import (
     AuthenticationConfig,
     build_api_authentication,
 )
+
 from tests.income_verification.security.authentication_test_support import (
     ISSUER,
     JWKS_URL,
@@ -60,9 +60,7 @@ def test_configuration_requires_positive_jwks_durations(
 
 
 def test_build_wires_explicit_jwks_configuration() -> None:
-    with patch(
-        "income_verification.security.configuration.CognitoJwksKeyProvider"
-    ) as provider_class:
+    with patch("ivaas_core.api.configuration.CognitoJwksKeyProvider") as provider_class:
         authentication = build_api_authentication(authentication_configuration())
 
     provider_class.assert_called_once_with(JWKS_URL, cache_seconds=300.0, timeout_seconds=5.0)

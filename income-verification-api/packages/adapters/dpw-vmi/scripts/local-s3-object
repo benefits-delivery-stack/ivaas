@@ -11,6 +11,7 @@ usage() {
 action=$1
 object_key=$2
 bucket=${DPW_VMI_LOCAL_S3_BUCKET:-ivaas-dpw-vmi-inbox}
+destination_bucket=${COBEES_VMI_S3_DESTINATION_BUCKET:-cobees-vmi-documents}
 endpoint=${FAKECLOUD_ENDPOINT:-http://localhost:4566}
 
 command -v aws >/dev/null || { echo "the aws CLI is required" >&2; exit 2; }
@@ -39,6 +40,8 @@ case "$action" in
 
 		aws --endpoint-url "$endpoint" s3api head-bucket --bucket "$bucket" >/dev/null 2>&1 ||
 			aws --endpoint-url "$endpoint" s3api create-bucket --bucket "$bucket"
+		aws --endpoint-url "$endpoint" s3api head-bucket --bucket "$destination_bucket" >/dev/null 2>&1 ||
+			aws --endpoint-url "$endpoint" s3api create-bucket --bucket "$destination_bucket"
 		aws --endpoint-url "$endpoint" s3api put-object \
 			--bucket "$bucket" \
 			--key "$object_key" \

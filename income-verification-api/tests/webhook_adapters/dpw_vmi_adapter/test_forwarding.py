@@ -18,7 +18,7 @@ from dpw_vmi_adapter.forwarding import ProgramResponse, forward_webhook
 from dpw_vmi_adapter.programs import DpwVmiProgram
 from dpw_vmi_adapter.signing import verify
 
-from income_verification.request_context import JsonLogFormatter
+from income_verification.log_redaction import JsonLogFormatter
 
 BODY = b'{"event_type":"ReportSubmission"}'
 PROGRAM = DpwVmiProgram(
@@ -201,7 +201,7 @@ def test_forward_webhook_rejects_program_redirect(
         webhook_request_id=WEBHOOK_REQUEST_ID,
     )
 
-    assert result == ProgramResponse(502, b"", None)
+    assert result == ProgramResponse(502, b"", None, "redirect")
     assert handler.requests == [PROGRAM.webhook_url]
     response_received = next(
         record
@@ -238,7 +238,7 @@ def test_forward_webhook_returns_gateway_timeout_for_network_failure(
         webhook_request_id=WEBHOOK_REQUEST_ID,
     )
 
-    assert result == ProgramResponse(504, b"", None)
+    assert result == ProgramResponse(504, b"", None, "network_failure")
     send_failed = next(
         record
         for record in caplog.records
@@ -282,7 +282,7 @@ def test_forward_webhook_keeps_status_when_program_response_is_too_large(
         webhook_request_id=WEBHOOK_REQUEST_ID,
     )
 
-    assert result == ProgramResponse(200, b"", None)
+    assert result == ProgramResponse(200, b"", None, "response_too_large")
 
 
 def test_forward_webhook_keeps_status_when_program_response_cannot_be_read(
@@ -303,4 +303,4 @@ def test_forward_webhook_keeps_status_when_program_response_cannot_be_read(
         webhook_request_id=WEBHOOK_REQUEST_ID,
     )
 
-    assert result == ProgramResponse(202, b"", None)
+    assert result == ProgramResponse(202, b"", None, "response_read_failed")

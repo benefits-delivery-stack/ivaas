@@ -1,13 +1,13 @@
 import pytest
 from django.test import RequestFactory
-
-from income_verification.security import (
+from ivaas_core.api import (
     AuthenticatedProgram,
     AuthenticationFailure,
     AuthFailureReason,
     AuthorizationFailure,
     ProgramOAuth2ClientCredentials,
 )
+
 from tests.income_verification.security.authentication_test_support import (
     OAUTH_ENDPOINT,
     REQUIRED_SCOPE,

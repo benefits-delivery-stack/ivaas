@@ -1,15 +1,17 @@
 """Backup PII redaction for formatted application log messages."""
 
+import json
 import logging
 import re
 from collections.abc import Mapping
 from copy import copy
 from dataclasses import fields, is_dataclass
+from datetime import UTC, datetime
 from functools import cache
 from typing import cast
 
 from ivaas_core import SourceIncome
-from ivaas_core import VerificationRequest as CoreVerificationRequest
+from ivaas_core.api import LogField
 from loggingredactor import RedactingFilter
 from loggingredactor.common_pii_filters import EMAIL, PHONE, PII_KEYS
 from pydantic import BaseModel
@@ -48,6 +50,11 @@ _SENSITIVE_LOG_KEYS = frozenset(
     _normalized_log_key(key)
     for key in (
         *PII_KEYS,
+        "firstName",
+        "lastName",
+        "ssn",
+        "last4Ssn",
+        "lookbackPeriod",
         "request",
         "response",
         "requestPayload",
@@ -86,16 +93,13 @@ def _sensitive_model_keys(model: type) -> frozenset[str]:
 @cache
 def _sensitive_message_keys() -> frozenset[str]:
     # Load API schemas after Django settings have initialized logging.
-    from income_verification.schemas import SourceResult, VerificationRequest, VerificationResponse
+    from ivaas_core.api import VerificationResponse
 
     return _SENSITIVE_LOG_KEYS.union(
         *(
             _sensitive_model_keys(model)
             for model in (
-                CoreVerificationRequest,
                 SourceIncome,
-                VerificationRequest,
-                SourceResult,
                 VerificationResponse,
             )
         )
@@ -135,3 +139,24 @@ def redacted_message(record: logging.LogRecord) -> str:
     except Exception:
         # Redaction failures must neither expose the original message nor break a request.
         return "[REDACTED: log message could not be safely formatted]"
+
+
+class JsonLogFormatter(logging.Formatter):
+    """Serialize allowlisted fields with backup redaction for application messages."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload: dict[str, object] = {
+            "timestamp": datetime.fromtimestamp(record.created, tz=UTC)
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z"),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": redacted_message(record),
+        }
+        for field in LogField:
+            if hasattr(record, field.value):
+                payload[field.value] = getattr(record, field.value)
+        if record.exc_info and record.exc_info[0] is not None:
+            payload[LogField.EXCEPTION_TYPE.value] = record.exc_info[0].__name__
+        # Exception messages, tracebacks, and raw stack_info are intentionally omitted.
+        return json.dumps(payload, separators=(",", ":"))

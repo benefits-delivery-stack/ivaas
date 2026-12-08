@@ -3,7 +3,7 @@ name = "example-adapter"
 version = "0.1.0"
 description = "Reference implementation of the ivaas-core adapter contract. Does nothing; never register it outside tests."
 requires-python = ">=3.14.9"
-dependencies = ["ivaas-core"]
+dependencies = ["django", "django-ninja", "ivaas-core"]
 
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14.0"]

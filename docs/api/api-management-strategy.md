@@ -28,15 +28,18 @@ Compatibility should be verified at the contract boundary affected by a change.
 
 ### Contract
 
-The Consumer API is the IVaaS-owned HTTP contract used by programs. IVaaS maintains compatibility within each supported URL version:
+The Consumer API includes the host and adapter-owned HTTP contracts used by programs. Host routes use the IVaaS URL version:
 
 ```text
 /api/v1/...
 ```
 
+By convention, adapter endpoints live under `/api/<adapter>/<version>/...`; each adapter owns its
+paths and URL version while shared request and response schemas come from `ivaas-core`.
+
 #### Source-Specific Data
 
-IVaaS owns the `SourceResult` envelope defined in the [OpenAPI specification](open-api-spec.yaml), but `rawIncome` is consumer-visible, source-specific data produced by an adapter. Its structure may differ between sources and is not independently versioned by the Consumer API URL.
+IVaaS owns the `VerificationResponse` fields defined in the [OpenAPI specification](open-api-spec.yaml), but `rawIncome` is consumer-visible, source-specific data produced by an adapter. Its structure may differ between sources and is not independently versioned by the Consumer API URL.
 
 Programs should:
 
@@ -108,13 +111,13 @@ Maintain automated tests for the Consumer API and validate the generated OpenAPI
 
 ### Contract
 
-`ivaas-core` defines the contract between the IVaaS application and data source adapters. It contains the shared adapter interface, request and result types, and source exception types used by both sides.
+`ivaas-core` defines the contract between the IVaaS application and data source adapters. It contains the shared adapter interface, request and result types, source exception types, API support, and resilience used by both sides.
 
 The IVaaS application depends on the `ivaas-core` package included in the IVaaS repository. Adapters also depend on `ivaas-core`; they do not depend on the IVaaS application itself.
 
 This allows adapters to be developed and tested against the same contract the application provides at runtime while keeping adapter implementations independent from application internals.
 
-Adapters translate between their sources and the `ivaas-core` contract. Cross-source orchestration belongs to IVaaS rather than individual adapters. The IVaaS engine orchestrates source selection, fallbacks, and applies retry and circuit-breaker policies configured for each adapter.
+Adapters translate between their sources and the `ivaas-core` contract. Each adapter may configure retry and circuit-breaker policies using `ivaas_core.resilience`.
 
 The Adapter Contract is independent of the Consumer API Contract. A change to `ivaas-core` requires a new Consumer API version only when it also changes the Consumer API incompatibly.
 

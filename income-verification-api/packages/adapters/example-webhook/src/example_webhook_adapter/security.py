@@ -15,7 +15,7 @@ from example_webhook_adapter.apps import ExampleWebhookAdapterConfig
 def configured_api_key() -> str:
     """Return the inbound webhook key from settings, or raise ImproperlyConfigured."""
     app_name = ExampleWebhookAdapterConfig.name
-    configuration = settings.WEBHOOK_ADAPTERS[app_name]["config"]
+    configuration = settings.ADAPTERS[app_name]["config"]
     if not isinstance(configuration, Mapping):
         raise ImproperlyConfigured(f"{app_name} webhook adapter config must be a mapping.")
 

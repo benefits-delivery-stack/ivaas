@@ -84,7 +84,7 @@ make up
 The application will be available at:
 
 - Health check: http://127.0.0.1:8000/api/health
-- Income verification: http://127.0.0.1:8000/api/v1/income-verification
+- Adapter APIs are available under http://127.0.0.1:8000/api/, at paths defined by each enabled adapter
 - Test connection: http://127.0.0.1:8000/api/v1/test-connection
 - OpenAPI documentation: http://127.0.0.1:8000/api/docs
 - OpenAPI document: http://127.0.0.1:8000/api/openapi.json
