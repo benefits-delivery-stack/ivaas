@@ -8,6 +8,7 @@ provisioned with password users.
 
 It creates or reconciles:
 
+| Object | Default name | Notes |
 |---|---|---|
 | Schema | `income_verification` | Owned by the migrator role. `PUBLIC` access revoked. |
 | Migrator group role | `iv_owner` | `NOLOGIN`. Owns the schema and every object migrations create. |
