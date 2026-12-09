@@ -25,6 +25,7 @@ class ErrorCode(StrEnum):
     INVALID_AUTHENTICATION = "INVALID_AUTHENTICATION"
     FORBIDDEN = "FORBIDDEN"
     INTERNAL_ERROR = "INTERNAL_ERROR"
+    BAD_GATEWAY = "BAD_GATEWAY"
     SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
     INVALID_SOURCE_RESPONSE = "INVALID_SOURCE_RESPONSE"
     SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"
@@ -85,6 +86,10 @@ ERRORS: dict[ErrorCode, ErrorDefinition] = {
     ErrorCode.INTERNAL_ERROR: ErrorDefinition(
         message="An internal server error occurred.",
         status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
+    ),
+    ErrorCode.BAD_GATEWAY: ErrorDefinition(
+        message="The upstream service returned an invalid response.",
+        status_code=HTTPStatus.BAD_GATEWAY,
     ),
     ErrorCode.AUTHENTICATION_REQUIRED: ErrorDefinition(
         message="A Bearer access token is required.",

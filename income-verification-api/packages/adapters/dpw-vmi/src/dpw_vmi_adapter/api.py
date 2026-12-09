@@ -4,24 +4,51 @@ import json
 import logging
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import NoReturn, cast
+from typing import cast
 from uuid import uuid4
 
 from django.apps import apps
 from django.conf import settings
 from django.db import Error as DjangoDatabaseError
 from django.http import HttpRequest, HttpResponse
-from ivaas_core.api import LogField, set_webhook_request_id
-from ninja import NinjaAPI
+from ivaas_core.api import (
+    Error,
+    LogField,
+    get_api_authentication,
+    get_authenticated_program,
+    register_exception_handlers,
+    set_webhook_request_id,
+)
+from ninja import Body, NinjaAPI, Schema
+from ninja.errors import HttpError
 
 from dpw_vmi_adapter.apps import DpwVmiAdapterConfig
 from dpw_vmi_adapter.forwarding import forward_webhook
+from dpw_vmi_adapter.invitations import InvitationError
+from dpw_vmi_adapter.invitations import create_invitation as send_invitation
 from dpw_vmi_adapter.security import DpwVmiAuthenticationError, DpwVmiSignature
 from dpw_vmi_adapter.services import DeliveryAcceptance, accept_document_delivery
+from dpw_vmi_adapter.transport import reject_non_json_constant
 
 logger = logging.getLogger(__name__)
+api_authentication = get_api_authentication()
 api = NinjaAPI(urls_namespace="dpw_vmi", docs_url=None, openapi_url=None)
+register_exception_handlers(api)
 config = cast(Mapping[str, str], settings.ADAPTERS["dpw_vmi_adapter"]["config"])
+
+
+class InvitationResponse(Schema):
+    """DPW's invitation link response, passed through without modification."""
+
+    url: str
+    expiration_date: str
+    language: str
+
+
+class InvitationRequest(Schema):
+    """Require DPW's custom attributes while leaving their contents unchanged."""
+
+    custom_attributes: dict[str, object]
 
 
 class DpwVmiEventType(StrEnum):
@@ -58,11 +85,6 @@ def authentication_error(request: HttpRequest, exc: DpwVmiAuthenticationError) -
         },
         status=401,
     )
-
-
-def _reject_non_json_constant(_: str) -> NoReturn:
-    """Make json.loads reject NaN and Infinity, which are not valid JSON."""
-    raise ValueError("Invalid JSON constant.")
 
 
 def _validation_error(request: HttpRequest, field: str, reason: str) -> HttpResponse:
@@ -267,7 +289,7 @@ def _handle_transmission_complete(
 
 def _handle_webhook(request: HttpRequest, *, webhook_request_id: str) -> HttpResponse:
     try:
-        body = json.loads(request.body, parse_constant=_reject_non_json_constant)
+        body = json.loads(request.body, parse_constant=reject_non_json_constant)
     except ValueError, RecursionError:
         return _validation_error(request, "body", "Must be valid JSON.")
     if not isinstance(body, dict):
@@ -319,3 +341,55 @@ def receive_income_report(request: HttpRequest) -> HttpResponse:
         extra={LogField.EVENT_NAME.value: "dpw_vmi.webhook.received"},
     )
     return _return_response_to_vmi(_handle_webhook(request, webhook_request_id=webhook_request_id))
+
+
+@api.post(
+    "/dpw-vmi/v1/invitations",
+    auth=api_authentication,
+    response={
+        201: InvitationResponse,
+        **dict.fromkeys((400, 401, 403, 500, 502, 503), Error),
+    },
+    summary="Create a DPW VMI invitation.",
+)
+def create_invitation(request: HttpRequest, payload: Body[InvitationRequest]) -> HttpResponse:
+    """Forward an authenticated program request to DPW and return its created link."""
+    configuration = cast(DpwVmiAdapterConfig, apps.get_app_config("dpw_vmi_adapter"))
+    program_id = get_authenticated_program(request).program_id
+    # TODO: When multi-program routing replaces configuration.program, use program_id
+    # to select and authorize that program's invitation configuration.
+    if (
+        program_id != configuration.program.program_id
+        or not configuration.program.invitations_enabled
+    ):
+        raise HttpError(403, "Program is not enabled for DPW VMI invitations.")
+    try:
+        response_body = send_invitation(
+            request.body,
+            base_url=configuration.program.invitation_base_url,
+            api_key=configuration.program.invitation_api_key,
+            timeout_seconds=configuration.invitation_timeout_seconds,
+        )
+    except InvitationError as error:
+        client_status = (
+            500 if error.status_code == 401 else 503 if error.status_code == 503 else 502
+        )
+        logger.error(
+            "DPW VMI invitation request failed with status %s.",
+            error.status_code,
+            extra={
+                LogField.EVENT_NAME.value: "dpw_vmi.invitation.failed",
+                LogField.ERROR_TYPE.value: error.category,
+                LogField.HTTP_RESPONSE_STATUS_CODE.value: client_status,
+            },
+        )
+        raise HttpError(client_status, "Invitation request failed.") from None
+
+    logger.info(
+        "DPW VMI invitation created.",
+        extra={
+            LogField.EVENT_NAME.value: "dpw_vmi.invitation.created",
+            LogField.HTTP_RESPONSE_STATUS_CODE.value: 201,
+        },
+    )
+    return HttpResponse(response_body, status=201, content_type="application/json")

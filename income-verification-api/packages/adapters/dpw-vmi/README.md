@@ -11,6 +11,7 @@ Public webhook adapter for Digital Public Works Verify My Income (VMI).
 | `enabled`                           | Whether or not the adapter is enabled                                                                 | Boolean, e.g. `True`                                   |
 | `webhook_path`                      | The URL where the adapter expects to reveive webhook events                                           | URL path string, e.g. `/dpw-vmi/v1/income-report`      |
 | `webhook_api_key`                   | The API key the adapter uses to verify the signature of incoming webhook events                       | Non-empty string                                       |
+| `invitation_timeout_seconds`        | Maximum time to wait for DPW's invitation API                                                         | Positive integer, default `10`                         |
 | `webhook_timestamp_max_age_seconds` | The maximum allowed age for a webhook event                                                           | Positive integer, e.g. `300`                           |
 | `program_timeout_seconds`           | The maximum time IVaaS will wait for a program's response to a forwarded webhook                      | Positive integer, e.g. `30`                            |
 | `s3_inbox_prefix`                   | The configured directory prefix that must correspond to the DPW directory configuration at onboarding | String, e.g. `incoming/`                               |
@@ -23,6 +24,9 @@ Public webhook adapter for Digital Public Works Verify My Income (VMI).
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `webhook_url`                       | The URL where the program expects to receive webhook events                                               | HTTPS URL, e.g. `https://program.example/vmi-webhooks`; HTTP allowed when Django debug mode is enabled |
 | `webhook_signing_key`               | The key used to sign webhook events sent from IVaaS to the program                                        | Non-empty string                                                                                       |
+| `invitations_enabled`               | Whether this program may create DPW invitation links through IVaaS                                        | Boolean, default `False`                                                                               |
+| `invitation_base_url`               | DPW API base URL for this program                                                                         | HTTPS URL when invitations are enabled                                                                 |
+| `invitation_api_key`                | DPW API key held by IVaaS for this program                                                                | Non-empty string when invitations are enabled                                                          |
 | `managed_vmi_file_delivery_enabled` | Whether IVaaS acts as an intermediary for file delivery, or if DPW delivers files directly to the program | Boolean, e.g. `False`                                                                                  |
 | `s3_destination_bucket`             | Program bucket receiving files copied from the IVaaS inbox                                                | Non-empty bucket name when managed delivery is enabled                                                 |
 | `s3_destination_region`             | AWS region of the program bucket                                                                          | Non-empty region when managed delivery is enabled                                                      |
@@ -43,6 +47,17 @@ its endpoint.
 `/dpw-vmi/v1/income-report`.
 
 See the [data flow](docs/data-flow.md) for the planned integration.
+
+## Invitation endpoint
+
+`POST /api/dpw-vmi/v1/invitations` creates a DPW VMI invitation link on behalf of a program. It uses the same OAuth client authentication as the core IVaaS API. The authenticated program must have `invitations_enabled=True`; otherwise IVaaS returns `403`.
+
+For each enabled program, configure its DPW API base URL and IVaaS-held API key.
+`DPW_VMI_INVITATION_TIMEOUT_SECONDS` defaults to `10`.
+
+The request must contain a JSON `custom_attributes` object. IVaaS forwards the
+original request body to DPW without adding attributes and returns DPW's successful
+invitation JSON unchanged with status `201`.
 
 ## Webhook signing key
 

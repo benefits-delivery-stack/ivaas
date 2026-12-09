@@ -1,7 +1,7 @@
 """Resolve the program configured to receive DPW VMI webhooks."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from django.conf import settings
@@ -16,6 +16,9 @@ class DpwVmiProgram:
         program_id: Stable IVaaS program identifier.
         webhook_url: Configured destination for forwarded VMI webhooks.
         webhook_signing_key: Secret used to sign forwarded webhook bodies.
+        invitations_enabled: Whether this program may create DPW VMI invitations.
+        invitation_base_url: DPW API base URL for this program.
+        invitation_api_key: IVaaS-held DPW API key for this program.
         managed_vmi_file_delivery_enabled: Whether IVaaS acts as file delivery middleware.
         s3_destination_bucket: Program bucket receiving copied files.
         s3_destination_region: AWS region of that bucket.
@@ -26,6 +29,9 @@ class DpwVmiProgram:
     webhook_url: str
     webhook_signing_key: str
     managed_vmi_file_delivery_enabled: bool
+    invitations_enabled: bool = False
+    invitation_base_url: str = ""
+    invitation_api_key: str = field(default="", repr=False)
     s3_destination_bucket: str = ""
     s3_destination_region: str = ""
     s3_destination_prefix: str = ""
@@ -39,6 +45,9 @@ def configured_programs() -> tuple[DpwVmiProgram, ...]:
             continue
 
         configuration = program_settings["dpw_vmi"]
+        invitations_enabled = _validated_invitations_enabled(
+            program_id, configuration.get("invitations_enabled", False)
+        )
         programs.append(
             DpwVmiProgram(
                 program_id=program_id,
@@ -48,6 +57,15 @@ def configured_programs() -> tuple[DpwVmiProgram, ...]:
                 ),
                 managed_vmi_file_delivery_enabled=_validated_managed_delivery_enabled(
                     program_id, configuration.get("managed_vmi_file_delivery_enabled")
+                ),
+                invitations_enabled=invitations_enabled,
+                invitation_base_url=_validated_invitation_base_url(
+                    program_id,
+                    configuration.get("invitation_base_url"),
+                    enabled=invitations_enabled,
+                ),
+                invitation_api_key=_validated_invitation_api_key(
+                    program_id, configuration.get("invitation_api_key"), enabled=invitations_enabled
                 ),
                 s3_destination_bucket=_managed_setting(
                     program_id, configuration, "s3_destination_bucket"
@@ -85,6 +103,52 @@ def _validated_managed_delivery_enabled(program_id: str, value: object) -> bool:
         raise ImproperlyConfigured(
             f"PROGRAMS[{program_id!r}]['dpw_vmi']"
             "['managed_vmi_file_delivery_enabled'] must be a boolean."
+        )
+    return value
+
+
+def _validated_invitations_enabled(program_id: str, value: object) -> bool:
+    if not isinstance(value, bool):
+        raise ImproperlyConfigured(
+            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitations_enabled'] must be a boolean."
+        )
+    return value
+
+
+def _validated_invitation_base_url(program_id: str, value: object, *, enabled: bool) -> str:
+    if not enabled:
+        return ""
+    if not isinstance(value, str) or not value:
+        raise ImproperlyConfigured(
+            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_base_url'] must be configured."
+        )
+    try:
+        parsed = urlsplit(value)
+        _ = parsed.port
+    except ValueError:
+        raise ImproperlyConfigured(
+            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_base_url'] must be an HTTPS URL."
+        ) from None
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ImproperlyConfigured(
+            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_base_url'] must be an HTTPS URL."
+        )
+    return value
+
+
+def _validated_invitation_api_key(program_id: str, value: object, *, enabled: bool) -> str:
+    if not enabled:
+        return ""
+    if not isinstance(value, str) or not value:
+        raise ImproperlyConfigured(
+            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_api_key'] must be configured."
         )
     return value
 
