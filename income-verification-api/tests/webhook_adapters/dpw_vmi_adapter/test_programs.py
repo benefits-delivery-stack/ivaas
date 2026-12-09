@@ -102,6 +102,17 @@ def test_configured_programs_requires_boolean_managed_delivery_flag(value: objec
         configured_programs()
 
 
+@pytest.mark.parametrize("value", [None, 0, 1, "false"])
+def test_configured_programs_requires_boolean_invitations_flag(value: object) -> None:
+    configuration = dict(program_configuration()["dpw_vmi"])
+    configuration["invitations_enabled"] = value
+    with (
+        override_settings(PROGRAMS={PROGRAM_ID: {"dpw_vmi": configuration}}),
+        pytest.raises(ImproperlyConfigured, match="invitations_enabled"),
+    ):
+        configured_programs()
+
+
 @pytest.mark.parametrize(
     "name", ["s3_destination_bucket", "s3_destination_region", "s3_destination_prefix"]
 )

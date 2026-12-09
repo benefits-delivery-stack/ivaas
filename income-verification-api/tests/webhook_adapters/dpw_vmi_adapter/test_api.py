@@ -4,6 +4,7 @@ import json
 import logging
 from collections.abc import Iterator
 from dataclasses import replace
+from importlib import import_module, reload
 from unittest.mock import Mock
 from uuid import UUID
 
@@ -12,12 +13,19 @@ from django.apps import apps
 from django.conf import settings
 from django.db import OperationalError
 from django.test import Client, override_settings
+from django.urls import clear_url_caches
 from dpw_vmi_adapter.apps import DpwVmiAdapterConfig
 from dpw_vmi_adapter.forwarding import ProgramResponse
+from dpw_vmi_adapter.invitations import InvitationError
 from dpw_vmi_adapter.models import DeliveryStatus, DpwVmiDocumentDelivery
 from dpw_vmi_adapter.signing import sign
+from ivaas_core.api.authentication import ConfiguredProgramResolver
 
 from income_verification.log_redaction import JsonLogFormatter
+from tests.income_verification.security.authentication_test_support import (
+    TEST_ACCESS_TOKEN,
+    TEST_CLIENT_ID,
+)
 
 WEBHOOK_PATH = "/dpw-vmi/v1/income-report"
 WEBHOOK_URL = f"/api{WEBHOOK_PATH}"
@@ -37,6 +45,7 @@ PROGRAMS = {
         "dpw_vmi": {
             "webhook_url": "https://program.example/webhook",
             "webhook_signing_key": "test-webhook-signing-key",
+            "invitations_enabled": True,
             "managed_vmi_file_delivery_enabled": False,
         },
     },
@@ -78,7 +87,7 @@ def signed_headers(
 
 
 @pytest.fixture(autouse=True)
-def forward_webhook_mock(monkeypatch: pytest.MonkeyPatch) -> Mock:
+def forward_webhook_mock(dpw_vmi_adapter: None, monkeypatch: pytest.MonkeyPatch) -> Mock:
     mock = Mock(return_value=ProgramResponse(200, b"", None))
     monkeypatch.setattr("dpw_vmi_adapter.api.forward_webhook", mock)
     return mock
@@ -98,6 +107,9 @@ def dpw_vmi_adapter() -> Iterator[None]:
                         "webhook_api_key": WEBHOOK_KEY,
                         "webhook_timestamp_max_age_seconds": 300,
                         "program_timeout_seconds": 10,
+                        "invitation_base_url": "https://dpw.example",
+                        "invitation_api_key": "dpw-test-invitation-key",
+                        "invitation_timeout_seconds": 7,
                     },
                 }
             },
@@ -105,7 +117,162 @@ def dpw_vmi_adapter() -> Iterator[None]:
         ),
         override_settings(INSTALLED_APPS=[*installed_apps, "dpw_vmi_adapter"]),
     ):
+        api_module = import_module("dpw_vmi_adapter.api")
+        adapter_urls = import_module("dpw_vmi_adapter.urls")
+        test_urls = import_module("tests.webhook_adapters.dpw_vmi_adapter.urls")
+        reload(api_module)
+        reload(adapter_urls)
+        reload(test_urls)
+        clear_url_caches()
         yield
+    reload(api_module)
+    reload(adapter_urls)
+    reload(test_urls)
+    clear_url_caches()
+
+
+@pytest.mark.usefixtures("dpw_vmi_adapter", "configured_api_authentication")
+def test_create_invitation_forwards_body_and_returns_dpw_response(
+    client: Client, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    body = b'{"custom_attributes":{"application_id":"sensitive-id"},"expiration_days":7}'
+    dpw_body = (
+        b'{"url":"https://dpw.example/secret-link","expiration_date":"2026-12-14","language":"en"}'
+    )
+    send = Mock(return_value=dpw_body)
+    monkeypatch.setattr("dpw_vmi_adapter.api.send_invitation", send)
+
+    with caplog.at_level(logging.INFO, logger="dpw_vmi_adapter.api"):
+        response = client.post(
+            "/api/dpw-vmi/v1/invitations",
+            data=body,
+            content_type="application/json",
+            headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+        )
+
+    assert response.status_code == 201
+    assert response.content == dpw_body
+    assert send.call_args.args == (body,)
+    assert send.call_args.kwargs == {
+        "base_url": "https://dpw.example",
+        "api_key": "dpw-test-invitation-key",
+        "timeout_seconds": 7,
+    }
+    logs = caplog.text
+    assert "sensitive-id" not in logs
+    assert "secret-link" not in logs
+    assert "dpw-test-invitation-key" not in logs
+
+
+@pytest.mark.usefixtures("dpw_vmi_adapter", "configured_api_authentication")
+def test_create_invitation_requires_oauth_and_attributes(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    send = Mock()
+    monkeypatch.setattr("dpw_vmi_adapter.api.send_invitation", send)
+    url = "/api/dpw-vmi/v1/invitations"
+
+    unauthenticated = client.post(url, data=b"{}", content_type="application/json")
+    missing_attributes = client.post(
+        url,
+        data=b"{}",
+        content_type="application/json",
+        headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+    )
+    malformed_attributes = client.post(
+        url,
+        data=b'{"custom_attributes":[]}',
+        content_type="application/json",
+        headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+    )
+
+    assert unauthenticated.status_code == 401
+    assert missing_attributes.status_code == 400
+    assert malformed_attributes.status_code == 400
+    send.assert_not_called()
+
+
+@pytest.mark.usefixtures("dpw_vmi_adapter", "configured_api_authentication")
+def test_create_invitation_rejects_other_authenticated_program(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dpw_vmi_adapter import api as adapter_api
+
+    monkeypatch.setattr(
+        adapter_api.api_authentication.authenticator,
+        "_program_resolver",
+        ConfiguredProgramResolver({TEST_CLIENT_ID: "other-program"}),
+    )
+    send = Mock()
+    monkeypatch.setattr(adapter_api, "send_invitation", send)
+
+    response = client.post(
+        "/api/dpw-vmi/v1/invitations",
+        data=b'{"custom_attributes":{}}',
+        content_type="application/json",
+        headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "FORBIDDEN"
+    send.assert_not_called()
+
+
+@pytest.mark.usefixtures("dpw_vmi_adapter", "configured_api_authentication")
+def test_disabled_program_cannot_create_invitation(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configuration = apps.get_app_config("dpw_vmi_adapter")
+    assert isinstance(configuration, DpwVmiAdapterConfig)
+    original_program = configuration.program
+    send = Mock()
+    monkeypatch.setattr("dpw_vmi_adapter.api.send_invitation", send)
+    try:
+        configuration.program = replace(original_program, invitations_enabled=False)
+        response = client.post(
+            "/api/dpw-vmi/v1/invitations",
+            data=b'{"custom_attributes":{}}',
+            content_type="application/json",
+            headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+        )
+        assert response.status_code == 403
+        assert response.json()["code"] == "FORBIDDEN"
+        send.assert_not_called()
+    finally:
+        configuration.program = original_program
+
+
+@pytest.mark.usefixtures("dpw_vmi_adapter", "configured_api_authentication")
+@pytest.mark.parametrize(
+    ("upstream_status", "client_status", "code"),
+    [
+        (401, 500, "INTERNAL_ERROR"),
+        (422, 502, "BAD_GATEWAY"),
+        (503, 503, "SERVICE_UNAVAILABLE"),
+    ],
+)
+def test_create_invitation_maps_dpw_failures_without_exposing_body(
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    upstream_status: int,
+    client_status: int,
+    code: str,
+) -> None:
+    monkeypatch.setattr(
+        "dpw_vmi_adapter.api.send_invitation",
+        Mock(side_effect=InvitationError(upstream_status, "upstream_rejection")),
+    )
+
+    response = client.post(
+        "/api/dpw-vmi/v1/invitations",
+        data=b'{"custom_attributes":{}}',
+        content_type="application/json",
+        headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+    )
+
+    assert response.status_code == client_status
+    assert response.json()["code"] == code
+    assert "dpw-test-invitation-key" not in response.content.decode()
 
 
 @pytest.fixture
@@ -738,6 +905,8 @@ def test_webhook_timestamp_window_is_configurable(
                         "webhook_api_key": WEBHOOK_KEY,
                         "webhook_timestamp_max_age_seconds": 600,
                         "program_timeout_seconds": 10,
+                        "invitation_base_url": "https://dpw.example",
+                        "invitation_api_key": "dpw-test-invitation-key",
                     },
                 }
             }

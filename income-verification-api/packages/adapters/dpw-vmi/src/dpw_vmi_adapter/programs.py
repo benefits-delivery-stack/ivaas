@@ -16,6 +16,7 @@ class DpwVmiProgram:
         program_id: Stable IVaaS program identifier.
         webhook_url: Configured destination for forwarded VMI webhooks.
         webhook_signing_key: Secret used to sign forwarded webhook bodies.
+        invitations_enabled: Whether this program may create DPW VMI invitations.
         managed_vmi_file_delivery_enabled: Whether IVaaS acts as file delivery middleware.
         s3_destination_bucket: Program bucket receiving copied files.
         s3_destination_region: AWS region of that bucket.
@@ -26,6 +27,7 @@ class DpwVmiProgram:
     webhook_url: str
     webhook_signing_key: str
     managed_vmi_file_delivery_enabled: bool
+    invitations_enabled: bool = False
     s3_destination_bucket: str = ""
     s3_destination_region: str = ""
     s3_destination_prefix: str = ""
@@ -48,6 +50,9 @@ def configured_programs() -> tuple[DpwVmiProgram, ...]:
                 ),
                 managed_vmi_file_delivery_enabled=_validated_managed_delivery_enabled(
                     program_id, configuration.get("managed_vmi_file_delivery_enabled")
+                ),
+                invitations_enabled=_validated_invitations_enabled(
+                    program_id, configuration.get("invitations_enabled", False)
                 ),
                 s3_destination_bucket=_managed_setting(
                     program_id, configuration, "s3_destination_bucket"
@@ -85,6 +90,14 @@ def _validated_managed_delivery_enabled(program_id: str, value: object) -> bool:
         raise ImproperlyConfigured(
             f"PROGRAMS[{program_id!r}]['dpw_vmi']"
             "['managed_vmi_file_delivery_enabled'] must be a boolean."
+        )
+    return value
+
+
+def _validated_invitations_enabled(program_id: str, value: object) -> bool:
+    if not isinstance(value, bool):
+        raise ImproperlyConfigured(
+            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitations_enabled'] must be a boolean."
         )
     return value
 

@@ -17,6 +17,7 @@ from dpw_vmi_adapter import forwarding
 from dpw_vmi_adapter.forwarding import ProgramResponse, forward_webhook
 from dpw_vmi_adapter.programs import DpwVmiProgram
 from dpw_vmi_adapter.signing import verify
+from dpw_vmi_adapter.transport import NoRedirect
 
 from income_verification.log_redaction import JsonLogFormatter
 
@@ -185,12 +186,9 @@ def test_forward_webhook_rejects_program_redirect(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    assert any(
-        isinstance(handler, forwarding._NoRedirect)
-        for handler in vars(forwarding._opener)["handlers"]
-    )
+    assert any(isinstance(handler, NoRedirect) for handler in vars(forwarding._opener)["handlers"])
     handler = RedirectingHttpsHandler()
-    monkeypatch.setattr(forwarding, "_opener", build_opener(forwarding._NoRedirect(), handler))
+    monkeypatch.setattr(forwarding, "_opener", build_opener(NoRedirect(), handler))
 
     result = forward_webhook(
         BODY,
