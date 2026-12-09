@@ -1,7 +1,7 @@
 """Integration-test fixtures.
 
-Tests need a real PostgreSQL server (16+, for GRANT ... WITH INHERIT/SET), with or
-without TLS. Point them at it with DB_BASELINE_TEST_ADMIN_DSN, a superuser DSN
+Tests need a PostgreSQL server (e.g., a postgres container).
+Point them at it with DB_BASELINE_TEST_ADMIN_DSN, a superuser DSN
 used only to set up an RDS-like environment:
 
   * a non-superuser `master` role with CREATEROLE + CREATEDB (like the RDS master user)

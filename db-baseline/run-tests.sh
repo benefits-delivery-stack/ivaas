@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the test suite against a throwaway PostgreSQL container.
+# Run the test suite against an ephemeral PostgreSQL container.
 #
 #   scripts/run-tests.sh                        # full suite
 #   scripts/run-tests.sh -k extension -x        # arguments are passed to pytest
