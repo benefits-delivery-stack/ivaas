@@ -9,6 +9,8 @@ FROM ${PYTHON_IMAGE} AS base
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends --only-upgrade \
+    libc-bin=2.41-12+deb13u6 \
+    libc6=2.41-12+deb13u6 \
     libssl3t64=3.5.10-1~deb13u1 \
     libzstd1=1.5.7+dfsg-1+deb13u1 \
     login.defs=1:4.17.4-2+deb13u1 \
