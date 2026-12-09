@@ -87,7 +87,7 @@ db-reset: ## recreate the local docker PostgreSQL database
 	$(COMPOSE) up --wait postgres
 	@$(MAKE) --no-print-directory run-db-baseline
 	$(COMPOSE) exec postgres psql -U postgres \
-		-c "ALTER ROLE iv_migrate PASSWORD 'iv_migrate_localdev';" -c "ALTER ROLE iv_app PASSWORD 'iv_app_localdev';"
+		-c "ALTER ROLE migrate_user PASSWORD 'migrate_user_localdev';" -c "ALTER ROLE app_user PASSWORD 'app_user_localdev';"
 
 .PHONY: up
 up: ## start the local containerized application
@@ -99,7 +99,7 @@ down: ## stop the local containerized application
 
 .PHONY: docker-migrate
 docker-migrate: up ## apply migrations in the running api container
-	$(COMPOSE) run -e POSTGRES_USER=iv_migrate -e POSTGRES_PASSWORD=iv_migrate_localdev $(DOCKER_API_NAME) python manage.py migrate
+	$(COMPOSE) run -e POSTGRES_USER=migrate_user -e POSTGRES_PASSWORD=migrate_user_localdev $(DOCKER_API_NAME) python manage.py migrate
 
 .PHONY: run
 run: local-services-up ## run the local development server

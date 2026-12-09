@@ -79,13 +79,27 @@ class Names:
     schema: str
     app_role: str
     migrator_role: str
-    app_iam_user: str
-    migrator_iam_user: str
-    app_user: str
-    migrator_user: str
+    # Login users: only the pair for the active auth mode is required. The other
+    # pair is optional and, when set, only used to warn about leftover users.
+    app_iam_user: str | None
+    migrator_iam_user: str | None
+    app_user: str | None
+    migrator_user: str | None
+
+    def login_users(self, iam: bool) -> tuple[str, str]:
+        """(app user, migrator user) for the active auth mode."""
+        app, migrator = (self.app_iam_user, self.migrator_iam_user) if iam else (self.app_user, self.migrator_user)
+        if app is None or migrator is None:
+            raise ValueError("login user names for the active auth mode are not set")
+        return app, migrator
+
+    def other_mode_users(self, iam: bool) -> list[str]:
+        """Login users of the inactive auth mode that were named, if any."""
+        pair = (self.app_user, self.migrator_user) if iam else (self.app_iam_user, self.migrator_iam_user)
+        return [u for u in pair if u]
 
     def validate(self) -> None:
-        values = vars(self)
+        values = {field: value for field, value in vars(self).items() if value is not None}
         for field, value in values.items():
             if not _IDENT_RE.match(value):
                 raise SystemExit(
@@ -189,26 +203,47 @@ def parse_args(argv: list[str] | None = None) -> Config:
     )
 
     n = p.add_argument_group("names")
-    n.add_argument("--schema", default=os.environ.get("APP_SCHEMA", "income_verification"))
-    n.add_argument("--app-role", default=os.environ.get("APP_ROLE", "iv_readwrite"))
-    n.add_argument("--migrator-role", default=os.environ.get("MIGRATOR_ROLE", "iv_owner"))
-    n.add_argument("--app-user", default=os.environ.get("APP_USER", "iv_app"))
-    n.add_argument("--migrator-user", default=os.environ.get("MIGRATOR_USER", "iv_migrate"))
-    n.add_argument("--app-iam-user", default=os.environ.get("APP_IAM_USER", "iv_app_iam"))
-    n.add_argument("--migrator-iam-user", default=os.environ.get("MIGRATOR_IAM_USER", "iv_migrate_iam"))
+    n.add_argument("--schema", default=os.environ.get("APP_SCHEMA"))
+    n.add_argument("--app-role", default=os.environ.get("APP_ROLE"))
+    n.add_argument("--migrator-role", default=os.environ.get("MIGRATOR_ROLE"))
+    n.add_argument("--app-iam-user", default=os.environ.get("APP_IAM_USER"))
+    n.add_argument("--migrator-iam-user", default=os.environ.get("MIGRATOR_IAM_USER"))
+    n.add_argument("--app-user", default=os.environ.get("APP_USER"))
+    n.add_argument("--migrator-user", default=os.environ.get("MIGRATOR_USER"))
 
     a = p.parse_args(argv)
-    if not a.host or not a.dbname:
-        p.error("DB_HOST/--host and DB_NAME/--dbname are required")
+    # Checked here rather than with argparse's required=True, which would demand the
+    # flag and ignore the environment variable. Login users are required only for
+    # the active auth mode.
+    required = {
+        "host": "DB_HOST/--host",
+        "dbname": "DB_NAME/--dbname",
+        "schema": "APP_SCHEMA/--schema",
+        "app_role": "APP_ROLE/--app-role",
+        "migrator_role": "MIGRATOR_ROLE/--migrator-role",
+    }
+    if a.enable_rds_iam:
+        required |= {
+            "app_iam_user": "APP_IAM_USER/--app-iam-user",
+            "migrator_iam_user": "MIGRATOR_IAM_USER/--migrator-iam-user",
+        }
+    else:
+        required |= {
+            "app_user": "APP_USER/--app-user",
+            "migrator_user": "MIGRATOR_USER/--migrator-user",
+        }
+    missing = [label for attr, label in required.items() if not getattr(a, attr)]
+    if missing:
+        p.error(f"required but not set: {', '.join(missing)}")
 
     names = Names(
         schema=a.schema,
         app_role=a.app_role,
         migrator_role=a.migrator_role,
-        app_iam_user=a.app_iam_user,
-        migrator_iam_user=a.migrator_iam_user,
-        app_user=a.app_user,
-        migrator_user=a.migrator_user,
+        app_iam_user=a.app_iam_user or None,
+        migrator_iam_user=a.migrator_iam_user or None,
+        app_user=a.app_user or None,
+        migrator_user=a.migrator_user or None,
     )
     names.validate()
 
@@ -534,12 +569,7 @@ def provision(conn: psycopg.Connection, cfg: Config) -> list[str]:
         run.write(sql.SQL("RESET ROLE"))
 
         # login users
-        if cfg.enable_rds_iam:
-            app_login, migrator_login = n.app_iam_user, n.migrator_iam_user
-            other_mode = (n.app_user, n.migrator_user)
-        else:
-            app_login, migrator_login = n.app_user, n.migrator_user
-            other_mode = (n.app_iam_user, n.migrator_iam_user)
+        app_login, migrator_login = n.login_users(cfg.enable_rds_iam)
 
         ensure_login_user(run, app_login)
         grant_membership(run, n.app_role, app_login, inherit=True, set_=False)
@@ -555,8 +585,8 @@ def provision(conn: psycopg.Connection, cfg: Config) -> list[str]:
                 grant_membership(run, RDS_IAM_ROLE, user, inherit=True, set_=False)
                 log.info("granting %s to %s", RDS_IAM_ROLE, user)
 
-        # Drift report only.
-        for user in other_mode:
+        # Drift report only
+        for user in n.other_mode_users(cfg.enable_rds_iam):
             if role_exists(run, user):
                 log.warning("user %s from the other auth mode still exists; not modified", user)
 

@@ -7,7 +7,7 @@ from psycopg import sql
 from db_baseline import main as baseline_main
 from db_baseline.main import main, parse_args, provision
 
-from .conftest import MASTER_USER, Env
+from .conftest import MASTER_USER, SSLMODE, Env
 
 
 # ---------------------------------------------------------------------------
@@ -169,6 +169,95 @@ def test_existing_tables_get_grants_on_rerun(env: Env) -> None:
         assert conn.execute(
             "SELECT has_table_privilege(%s, %s, 'INSERT')", (n["app_role"], f"{n['schema']}.legacy")
         ).fetchone() == (True,)
+
+
+# ---------------------------------------------------------------------------
+# required names
+# ---------------------------------------------------------------------------
+_NAME_VARS = (
+    "APP_SCHEMA",
+    "APP_ROLE",
+    "MIGRATOR_ROLE",
+    "APP_IAM_USER",
+    "MIGRATOR_IAM_USER",
+    "APP_USER",
+    "MIGRATOR_USER",
+)
+
+
+def argv_with(env: Env, *names: str, extra: tuple[str, ...] = ()) -> list[str]:
+    """Connection flags plus only the given name fields (Env.names() keys)."""
+    args = ["--host", env.host, "--port", str(env.port), "--dbname", env.dbname, "--sslmode", SSLMODE]
+    for key in names:
+        args += [f"--{key.replace('_', '-')}", env.names()[key]]
+    return [*args, *extra]
+
+
+@pytest.fixture
+def no_name_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for var in _NAME_VARS:
+        monkeypatch.delenv(var, raising=False)
+
+
+@pytest.mark.usefixtures("no_name_env")
+@pytest.mark.parametrize(
+    ("iam", "expected", "not_expected"),
+    [
+        ("false", ["APP_USER", "MIGRATOR_USER"], ["APP_IAM_USER", "MIGRATOR_IAM_USER"]),
+        ("true", ["APP_IAM_USER", "MIGRATOR_IAM_USER"], ["APP_USER", "MIGRATOR_USER"]),
+    ],
+)
+def test_missing_names_are_reported_together(
+    env: Env, capsys: pytest.CaptureFixture[str], iam: str, expected: list[str], not_expected: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        parse_args(argv_with(env, extra=("--enable-rds-iam", iam)))
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    for var in ["APP_SCHEMA", "APP_ROLE", "MIGRATOR_ROLE", *expected]:
+        assert f"{var}/" in err
+    for var in not_expected:
+        assert f"{var}/" not in err
+
+
+@pytest.mark.usefixtures("no_name_env")
+def test_names_can_come_from_environment(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    n = env.names()
+    for var, key in [
+        ("APP_SCHEMA", "schema"),
+        ("APP_ROLE", "app_role"),
+        ("MIGRATOR_ROLE", "migrator_role"),
+        ("APP_USER", "app_user"),
+        ("MIGRATOR_USER", "migrator_user"),
+    ]:
+        monkeypatch.setenv(var, n[key])
+    cfg = parse_args(argv_with(env))
+    assert (cfg.names.schema, cfg.names.app_user) == (n["schema"], n["app_user"])
+
+
+@pytest.mark.usefixtures("no_name_env")
+def test_empty_required_name_is_rejected(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_SCHEMA", "")
+    with pytest.raises(SystemExit):
+        parse_args(argv_with(env, "app_role", "migrator_role", "app_user", "migrator_user"))
+
+
+@pytest.mark.usefixtures("no_name_env")
+@pytest.mark.parametrize(
+    ("iam", "users"),
+    [("false", ("app_user", "migrator_user")), ("true", ("app_iam_user", "migrator_iam_user"))],
+)
+def test_inactive_mode_users_are_optional(
+    env: Env, caplog: pytest.LogCaptureFixture, iam: str, users: tuple[str, str]
+) -> None:
+    n = env.names()
+    args = argv_with(env, "schema", "app_role", "migrator_role", *users, extra=("--enable-rds-iam", iam))
+    assert main(args) == 0
+    assert main(args) == 0
+    assert "other auth mode" not in caplog.text
+    with env.admin(env.dbname) as conn:
+        for key in users:
+            assert role(conn, n[key]) is not None
 
 
 # ---------------------------------------------------------------------------

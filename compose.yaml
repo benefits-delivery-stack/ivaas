@@ -60,8 +60,8 @@ services:
         required: false
     environment:
       POSTGRES_HOST: postgres
-      POSTGRES_USER: iv_app
-      POSTGRES_PASSWORD: iv_app_localdev
+      POSTGRES_USER: app_user
+      POSTGRES_PASSWORD: app_user_localdev
       # Inside the container, localhost is the container itself; the local
       # mock publishes on the host, reachable as host.docker.internal.
       CDLE_ACCOUNT_URL: http://host.docker.internal:8890
@@ -103,11 +103,11 @@ services:
       DB_SSLMODE: prefer
       DB_MASTER_USER: postgres
       DB_MASTER_PASSWORD: postgres
-      APP_SCHEMA: income_verification
-      APP_ROLE: iv_readwrite
-      MIGRATOR_ROLE: iv_owner
-      APP_USER: iv_app
-      MIGRATOR_USER: iv_migrate
+      APP_SCHEMA: app
+      APP_ROLE: app_readwrite
+      MIGRATOR_ROLE: app_owner
+      APP_USER: app_user
+      MIGRATOR_USER: migrate_user
     profiles:
       - db-baseline
 volumes:
