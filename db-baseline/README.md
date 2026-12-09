@@ -8,13 +8,13 @@ provisioned with password users.
 
 It creates or reconciles:
 
-| Object | Default name | Notes |
-|---|---|---|
-| Schema | `income_verification` | Owned by the migrator role. `PUBLIC` access revoked. |
-| Migrator group role | `iv_owner` | `NOLOGIN`. Owns the schema and every object migrations create. |
-| App group role | `iv_readwrite` | `NOLOGIN`. `USAGE` on the schema. CRUD on tables, `USAGE`/`SELECT` on sequences, `EXECUTE` on routines, for existing and future objects. |
-| Password login users (`ENABLE_RDS_IAM=false`) | `iv_app`, `iv_migrate` | Created with a `NULL` password. Passwords are set and rotated by a separate process and are never touched on re-run. |
-| IAM login users (`ENABLE_RDS_IAM=true`) | `iv_app_iam`, `iv_migrate_iam` | Granted the matching group role plus `rds_iam`. |
+| Object | Notes |
+|---|---|
+| Schema | Owned by the migrator role. `PUBLIC` access revoked. |
+| Migrator group role | `NOLOGIN`. Owns the schema and every object migrations create. |
+| App group role | `NOLOGIN`. `USAGE` on the schema. CRUD on tables, `USAGE`/`SELECT` on sequences, `EXECUTE` on routines, for existing and future objects. |
+| Password login users (`ENABLE_RDS_IAM=false`) | Created with a `NULL` password. Passwords are set and rotated by a separate process and are never touched on re-run. |
+| IAM login users (`ENABLE_RDS_IAM=true`) | Granted the matching group role plus `rds_iam`. |
 
 Optional extensions (`EXTENSIONS`, for example `pgaudit,pg_trgm`) are created
 as the master user; see [Extensions](#extensions).
