@@ -1,6 +1,5 @@
 """Check DPW VMI webhook configuration at startup."""
 
-from dataclasses import replace
 from importlib import import_module
 from runpy import run_path
 
@@ -8,7 +7,7 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 from dpw_vmi_adapter.apps import DpwVmiAdapterConfig
-from dpw_vmi_adapter.programs import DpwVmiProgram
+from dpw_vmi_adapter.programs import configured_programs
 
 from config import settings as settings_module
 
@@ -25,7 +24,7 @@ PROGRAMS = {
 
 def test_default_webhook_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("COBEES_VMI_INVITATIONS_ENABLED", raising=False)
-    monkeypatch.delenv("DPW_VMI_INVITATION_API_KEY", raising=False)
+    monkeypatch.delenv("COBEES_VMI_INVITATION_API_KEY", raising=False)
     monkeypatch.delenv("DPW_VMI_WEBHOOK_TIMESTAMP_MAX_AGE_SECONDS", raising=False)
     monkeypatch.delenv("DPW_VMI_PROGRAM_TIMEOUT_SECONDS", raising=False)
     monkeypatch.delenv("DPW_VMI_S3_INBOX_PREFIX", raising=False)
@@ -34,7 +33,7 @@ def test_default_webhook_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     configuration = settings["ADAPTERS"]["dpw_vmi_adapter"]["config"]
     assert configuration["webhook_timestamp_max_age_seconds"] == 300
     assert settings["PROGRAMS"]["cobees"]["dpw_vmi"]["invitations_enabled"] is False
-    assert configuration["invitation_api_key"] == ""
+    assert settings["PROGRAMS"]["cobees"]["dpw_vmi"]["invitation_api_key"] == ""
     assert configuration["program_timeout_seconds"] == 30
     assert configuration["s3_inbox_prefix"] == ""
     assert settings["PROGRAMS"]["cobees"]["dpw_vmi"]["managed_vmi_file_delivery_enabled"] is False
@@ -43,10 +42,10 @@ def test_default_webhook_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(
     ("base_url", "api_key", "message"),
     [
-        ("", "test-key", "base URL must be configured"),
-        ("https://dpw.example", "", "invitation API key must be configured"),
-        ("http://dpw.example", "test-key", "base URL must be an HTTPS URL"),
-        ("https://dpw.example:invalid", "test-key", "base URL must be an HTTPS URL"),
+        ("", "test-key", "invitation_base_url.*must be configured"),
+        ("https://dpw.example", "", "invitation_api_key.*must be configured"),
+        ("http://dpw.example", "test-key", "invitation_base_url.*HTTPS URL"),
+        ("https://dpw.example:invalid", "test-key", "invitation_base_url.*HTTPS URL"),
     ],
 )
 def test_enabled_invitations_require_valid_configuration(
@@ -58,6 +57,8 @@ def test_enabled_invitations_require_valid_configuration(
             "dpw_vmi": {
                 **PROGRAMS["test-program"]["dpw_vmi"],
                 "invitations_enabled": True,
+                "invitation_base_url": base_url,
+                "invitation_api_key": api_key,
             }
         }
     }
@@ -70,8 +71,6 @@ def test_enabled_invitations_require_valid_configuration(
                         "webhook_api_key": "test-webhook-key",
                         "webhook_timestamp_max_age_seconds": 300,
                         "program_timeout_seconds": 10,
-                        "invitation_base_url": base_url,
-                        "invitation_api_key": api_key,
                     },
                 }
             },
@@ -82,22 +81,21 @@ def test_enabled_invitations_require_valid_configuration(
         app_config.ready()
 
 
-def test_shared_invitation_settings_required_if_any_program_enables_them() -> None:
-    disabled = DpwVmiProgram(
-        program_id="first-program",
-        webhook_url="https://program.example/webhook",
-        webhook_signing_key="test-key",
-        managed_vmi_file_delivery_enabled=False,
-    )
-    enabled = replace(
-        disabled,
-        program_id="second-program",
-        invitations_enabled=True,
-    )
-    app_config = DpwVmiAdapterConfig("dpw_vmi_adapter", import_module("dpw_vmi_adapter"))
-
-    with pytest.raises(ImproperlyConfigured, match="base URL must be configured"):
-        app_config._configure_invitations({}, (disabled, enabled))
+def test_each_enabled_program_requires_its_own_invitation_settings() -> None:
+    programs = {
+        "first-program": PROGRAMS["test-program"],
+        "second-program": {
+            "dpw_vmi": {
+                **PROGRAMS["test-program"]["dpw_vmi"],
+                "invitations_enabled": True,
+            }
+        },
+    }
+    with (
+        override_settings(PROGRAMS=programs),
+        pytest.raises(ImproperlyConfigured, match=r"second-program.*invitation_base_url"),
+    ):
+        configured_programs()
 
 
 @pytest.mark.parametrize(

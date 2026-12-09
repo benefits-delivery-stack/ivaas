@@ -145,10 +145,24 @@ def test_configured_programs_rejects_other_invalid_urls_in_debug_mode(
 
 def test_configured_programs_returns_all_enrolled_programs() -> None:
     programs = {
-        PROGRAM_ID: program_configuration(),
-        "second-program": program_configuration(
-            "https://second.example/webhook", "second-webhook-signing-key"
-        ),
+        PROGRAM_ID: {
+            "dpw_vmi": {
+                **program_configuration()["dpw_vmi"],
+                "invitations_enabled": True,
+                "invitation_base_url": "https://first-dpw.example",
+                "invitation_api_key": "first-dpw-key",
+            }
+        },
+        "second-program": {
+            "dpw_vmi": {
+                **program_configuration(
+                    "https://second.example/webhook", "second-webhook-signing-key"
+                )["dpw_vmi"],
+                "invitations_enabled": True,
+                "invitation_base_url": "https://second-dpw.example",
+                "invitation_api_key": "second-dpw-key",
+            }
+        },
         "other-program": {},
     }
 
@@ -161,6 +175,9 @@ def test_configured_programs_returns_all_enrolled_programs() -> None:
             webhook_url=WEBHOOK_URL,
             webhook_signing_key=WEBHOOK_SIGNING_KEY,
             managed_vmi_file_delivery_enabled=False,
+            invitations_enabled=True,
+            invitation_base_url="https://first-dpw.example",
+            invitation_api_key="first-dpw-key",
             s3_destination_bucket="destination-bucket",
             s3_destination_region="us-east-1",
             s3_destination_prefix="VMI_",
@@ -170,6 +187,9 @@ def test_configured_programs_returns_all_enrolled_programs() -> None:
             webhook_url="https://second.example/webhook",
             webhook_signing_key="second-webhook-signing-key",
             managed_vmi_file_delivery_enabled=False,
+            invitations_enabled=True,
+            invitation_base_url="https://second-dpw.example",
+            invitation_api_key="second-dpw-key",
             s3_destination_bucket="destination-bucket",
             s3_destination_region="us-east-1",
             s3_destination_prefix="VMI_",

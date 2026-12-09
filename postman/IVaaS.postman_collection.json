@@ -71,6 +71,12 @@
       "value": "local",
       "type": "string",
       "description": "Application environment expected from Test connection."
+    },
+    {
+      "key": "runDpwVmiInvitation",
+      "value": "false",
+      "type": "string",
+      "description": "Set to true in a sandbox Postman environment to run Create invitation. The OAuth client must belong to a program with invitations enabled; a successful call creates a DPW link."
     }
   ],
   "event": [
@@ -81,6 +87,12 @@
         "exec": [
           "const correlationId = pm.variables.replaceIn('{{$guid}}') + ':postman';",
           "pm.collectionVariables.set('correlationId', correlationId);",
+          "",
+          "const invitationMarker = 'X-Postman-Optional-Invitation';",
+          "if (pm.request.headers.get(invitationMarker) === 'true') {",
+          "  pm.request.headers.remove(invitationMarker);",
+          "  if (pm.variables.get('runDpwVmiInvitation') !== 'true') pm.execution.skipRequest();",
+          "}",
           "",
           "// Obtain and attach the token within one script execution. This deliberately avoids",
           "// persisting JWTs in Postman variables, which can abbreviate long values between requests.",
@@ -596,6 +608,52 @@
                   "    error_code: 'WEBHOOK_AUTHENTICATION_FAILED',",
                   "    message: 'Webhook authentication failed. Check headers, timestamp, and signature.'",
                   "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "DPW VMI invitations",
+      "description": "Optional sandbox smoke test. Enable COBEES_VMI_INVITATIONS_ENABLED in IVaaS, configure its DPW invitation URL and API key, and use an OAuth client mapped to the enabled program. Set runDpwVmiInvitation to true in the selected Postman environment to send the request. A successful request creates a DPW invitation link.",
+      "item": [
+        {
+          "name": "Create invitation (sandbox only)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-Postman-Optional-Invitation", "value": "true", "type": "text" },
+              { "key": "X-Postman-Use-IVaaS-Token", "value": "true", "type": "text" },
+              { "key": "Content-Type", "value": "application/json", "type": "text" },
+              { "key": "Correlation-Id", "value": "{{correlationId}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"custom_attributes\":{}}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/dpw-vmi/v1/invitations",
+              "host": ["{{baseUrl}}"],
+              "path": ["dpw-vmi", "v1", "invitations"]
+            },
+            "description": "Uses client-credentials OAuth and forwards custom_attributes to DPW. Replace the empty object with attributes approved for the sandbox before enabling this request. The DPW API key stays in IVaaS configuration."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 201', () => pm.response.to.have.status(201));",
+                  "pm.test('returns DPW invitation fields', () => {",
+                  "  const body = pm.response.json();",
+                  "  for (const field of ['url', 'expiration_date', 'language']) {",
+                  "    pm.expect(body[field], field).to.be.a('string').and.not.empty;",
+                  "  }",
                   "});"
                 ]
               }

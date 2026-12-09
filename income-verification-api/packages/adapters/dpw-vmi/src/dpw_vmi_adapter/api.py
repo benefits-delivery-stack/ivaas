@@ -356,8 +356,8 @@ def create_invitation(request: HttpRequest, payload: Body[InvitationRequest]) ->
     """Forward an authenticated program request to DPW and return its created link."""
     configuration = cast(DpwVmiAdapterConfig, apps.get_app_config("dpw_vmi_adapter"))
     program_id = get_authenticated_program(request).program_id
-    # TODO: When multi-program routing replaces configuration.program, look up program_id
-    # and check that program's invitation flag before using the shared DPW API key.
+    # TODO: When multi-program routing replaces configuration.program, use program_id
+    # to select and authorize that program's invitation configuration.
     if (
         program_id != configuration.program.program_id
         or not configuration.program.invitations_enabled
@@ -366,8 +366,8 @@ def create_invitation(request: HttpRequest, payload: Body[InvitationRequest]) ->
     try:
         response_body = send_invitation(
             request.body,
-            base_url=configuration.invitation_base_url,
-            api_key=configuration.invitation_api_key,
+            base_url=configuration.program.invitation_base_url,
+            api_key=configuration.program.invitation_api_key,
             timeout_seconds=configuration.invitation_timeout_seconds,
         )
     except InvitationError as error:

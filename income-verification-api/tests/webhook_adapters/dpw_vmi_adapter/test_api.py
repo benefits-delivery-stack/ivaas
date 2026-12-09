@@ -46,6 +46,8 @@ PROGRAMS = {
             "webhook_url": "https://program.example/webhook",
             "webhook_signing_key": "test-webhook-signing-key",
             "invitations_enabled": True,
+            "invitation_base_url": "https://dpw.example",
+            "invitation_api_key": "dpw-test-invitation-key",
             "managed_vmi_file_delivery_enabled": False,
         },
     },
@@ -107,8 +109,6 @@ def dpw_vmi_adapter() -> Iterator[None]:
                         "webhook_api_key": WEBHOOK_KEY,
                         "webhook_timestamp_max_age_seconds": 300,
                         "program_timeout_seconds": 10,
-                        "invitation_base_url": "https://dpw.example",
-                        "invitation_api_key": "dpw-test-invitation-key",
                         "invitation_timeout_seconds": 7,
                     },
                 }
@@ -905,8 +905,6 @@ def test_webhook_timestamp_window_is_configurable(
                         "webhook_api_key": WEBHOOK_KEY,
                         "webhook_timestamp_max_age_seconds": 600,
                         "program_timeout_seconds": 10,
-                        "invitation_base_url": "https://dpw.example",
-                        "invitation_api_key": "dpw-test-invitation-key",
                     },
                 }
             }
