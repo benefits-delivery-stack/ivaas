@@ -3,7 +3,7 @@
 import logging
 from dataclasses import dataclass
 from datetime import timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.apps import apps
 from django.db import connection, transaction
@@ -19,7 +19,7 @@ from dpw_vmi_adapter.s3_delivery import CopyFailure, copy_document
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 6
 RETRY_DELAY = timedelta(minutes=2)
-CLAIM_DEADLINE = timedelta(minutes=2)
+CLAIM_DURATION = timedelta(minutes=2)
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +29,7 @@ class Claim:
     delivery_id: int
     status: str
     attempt: int
+    token: UUID
 
 
 def claim_due_delivery() -> tuple[Claim | None, bool]:
@@ -51,6 +52,7 @@ def claim_due_delivery() -> tuple[Claim | None, bool]:
             delivery.status = (
                 DeliveryStatus.FAILED_FILE if file_stage else DeliveryStatus.FAILED_WEBHOOK
             )
+            delivery.claim_token = None
             delivery.next_attempt_at = None
             delivery.last_error_category = "claim_expired"
             delivery.last_error_status = ""
@@ -59,9 +61,11 @@ def claim_due_delivery() -> tuple[Claim | None, bool]:
             return None, True
         attempt = attempts + 1
         setattr(delivery, count_field, attempt)
-        delivery.next_attempt_at = now + CLAIM_DEADLINE
-        delivery.save(update_fields=(count_field, "next_attempt_at", "updated_at"))
-        return Claim(delivery.pk, delivery.status, attempt), True
+        token = uuid4()
+        delivery.claim_token = token
+        delivery.next_attempt_at = now + CLAIM_DURATION
+        delivery.save(update_fields=(count_field, "claim_token", "next_attempt_at", "updated_at"))
+        return Claim(delivery.pk, delivery.status, attempt, token), True
 
 
 def process_due_deliveries(*, batch_size: int = 20) -> int:
@@ -172,12 +176,7 @@ def _record_result(
     """Commit a result only while this attempt still owns the row."""
     with transaction.atomic():
         delivery = DpwVmiDocumentDelivery.objects.select_for_update().get(pk=claim.delivery_id)
-        file_stage = claim.status == DeliveryStatus.PENDING_FILE
-        if (
-            delivery.status != claim.status
-            or (delivery.file_attempts if file_stage else delivery.webhook_attempts)
-            != claim.attempt
-        ):
+        if delivery.claim_token != claim.token:
             logger.info(
                 "Discarded stale DPW VMI document delivery result.",
                 extra={
@@ -188,7 +187,9 @@ def _record_result(
                 },
             )
             return
+        file_stage = claim.status == DeliveryStatus.PENDING_FILE
         now = timezone.now()
+        delivery.claim_token = None
         if success:
             if file_stage:
                 delivery.status = DeliveryStatus.PENDING_WEBHOOK
