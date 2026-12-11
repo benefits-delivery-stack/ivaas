@@ -230,7 +230,7 @@ def test_requeue_failed_file_gives_worker_a_fresh_attempt() -> None:
     assert row.file_attempts == 0
     assert row.claim_token is None
     assert row.last_error_category == row.last_error_status == ""
-    with pytest.raises(CommandError, match="is in FAILED_FILE"):
+    with pytest.raises(CommandError, match="has FAILED_FILE status"):
         call_command("requeue_vmi_delivery", str(row.pk))
 
     claim, found = claim_due_delivery()
@@ -247,7 +247,7 @@ def test_requeue_failed_file_gives_worker_a_fresh_attempt() -> None:
 def test_requeue_rejects_other_terminal_states(status: DeliveryStatus) -> None:
     row = delivery(status=status, file_attempts=1)
 
-    with pytest.raises(CommandError, match="is in FAILED_FILE"):
+    with pytest.raises(CommandError, match="has FAILED_FILE status"):
         call_command("requeue_vmi_delivery", str(row.pk))
 
     row.refresh_from_db()

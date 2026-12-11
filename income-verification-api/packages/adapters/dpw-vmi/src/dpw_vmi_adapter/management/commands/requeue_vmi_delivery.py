@@ -22,7 +22,7 @@ class Command(BaseCommand):
     def handle(self, *args: object, **options: object) -> None:
         delivery_id = cast(int, options["delivery_id"])
         if not requeue_failed_file(delivery_id):
-            raise CommandError(f"No VMI delivery with ID '{delivery_id}' is has FAILED_FILE status.")
+            raise CommandError(f"No VMI delivery with ID '{delivery_id}' has FAILED_FILE status.")
         logger.info(
             "DPW VMI file delivery requeued.",
             extra={
