@@ -1,6 +1,9 @@
 # DPW VMI adapter
 
-Public webhook adapter for Digital Public Works Verify My Income (VMI).
+Adapter for Digital Public Works Verify My Income (VMI).
+
+The IVaaS API receives VMI webhooks, and the [delivery worker](#delivery-worker) handles managed
+document delivery.
 
 ## Configuration
 
@@ -64,6 +67,49 @@ up to 5 seconds in the future are also accepted to allow minor clock drift.
 Invalid headers, signatures, or timestamps return `401`
 with a generic `error_code` and `message`. The specific failure is logged
 without the key, signature, or body.
+
+## Delivery Worker
+
+The VMI adapter uses a delivery worker to manage file deliveries.
+
+File delivery status is managed in Postgres, with possible status' enumerated by [`DeliveryStatus` in the adapter's models.py](src/dpw_vmi_adapter/models.py).
+
+Run the worker against the same migrated PostgreSQL database as the IVaaS API. It needs read access to
+the S3 inbox, write access to the program's S3 bucket, and network access to the program's
+webhook endpoint.
+
+### Worker Commands
+
+#### process_vmi_deliveries
+
+Processes due deliveries and exits, intended to be run on a scheduled cadence.
+
+Usage:
+```sh
+python manage.py process_vmi_deliveries
+```
+
+#### requeue_vmi_delivery
+
+Gives a `FAILED_FILE` delivery a fresh retry budget, intended to be used as an ad-hoc remediation tool once the failure cause has been resolved.
+
+Retrieve the failed ID from the `dpw_vmi.document_delivery.failed` log.
+Once requeued, the next worker run picks up the requeued row.
+
+On success, the command prints `Requeued VMI delivery <DELIVERY_ID>.`.
+
+Usage:
+```sh
+python manage.py requeue_vmi_delivery DELIVERY_ID
+```
+
+For example, on AWS with ECS, use an Exec-enabled app task and replace the example values:
+```sh
+aws ecs execute-command \
+  --cluster CLUSTER_NAME --task TASK_ARN --container CONTAINER_NAME \
+  --interactive \
+  --command "/api/.venv/bin/python /api/manage.py requeue_vmi_delivery 123"
+```
 
 ## Development
 
