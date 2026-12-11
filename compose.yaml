@@ -16,7 +16,7 @@ services:
   postgres:
     image: postgres:17
     env_file:
-      - ./income-verification-api/.envs/.local/.postgres
+      - ./income-verification-api/.envs/.local/.postgres-admin
     ports:
       - "5432:5432"
     volumes:
@@ -60,8 +60,6 @@ services:
         required: false
     environment:
       POSTGRES_HOST: postgres
-      POSTGRES_USER: app_user
-      POSTGRES_PASSWORD: app_user_localdev
       # Inside the container, localhost is the container itself; the local
       # mock publishes on the host, reachable as host.docker.internal.
       CDLE_ACCOUNT_URL: http://host.docker.internal:8890

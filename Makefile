@@ -84,13 +84,24 @@ local-services-up: ## start local PostgreSQL and OAuth/JWKS services
 .PHONY: db-reset
 db-reset: ## recreate the local docker PostgreSQL database
 	$(COMPOSE) down --volumes
-	$(COMPOSE) up --wait postgres
-	@$(MAKE) --no-print-directory run-db-baseline
+	@$(MAKE) --no-print-directory db-bootstrap
+
+.PHONY: db-bootstrap
+db-bootstrap: db-up ## provision the local database schema and logins
+	@$(MAKE) --no-print-directory db-baseline
 	$(COMPOSE) exec postgres psql -U postgres \
 		-c "ALTER ROLE migrate_user PASSWORD 'migrate_user_localdev';" -c "ALTER ROLE app_user PASSWORD 'app_user_localdev';"
 
+.PHONY: db-baseline
+db-baseline: ## run db-baseline container
+	$(COMPOSE) run --build --rm db-baseline
+
+.PHONY: db-baseline-check
+db-baseline-check: ## run db-baseline container (dry-run mode)
+	$(COMPOSE) run --build --rm -e DRY_RUN=true db-baseline
+
 .PHONY: up
-up: ## start the local containerized application
+up: docker-migrate ## start the local containerized application
 	$(COMPOSE) up --build --detach --wait --remove-orphans
 
 .PHONY: down
@@ -98,8 +109,8 @@ down: ## stop the local containerized application
 	$(COMPOSE) down
 
 .PHONY: docker-migrate
-docker-migrate: up ## apply migrations in the running api container
-	$(COMPOSE) run -e POSTGRES_USER=migrate_user -e POSTGRES_PASSWORD=migrate_user_localdev $(DOCKER_API_NAME) python manage.py migrate
+docker-migrate: db-bootstrap ## apply migrations from a separate api container
+	$(COMPOSE) run --build --rm --env-from-file income-verification-api/.envs/.local/.postgres-migrate $(DOCKER_API_NAME) python manage.py migrate
 
 .PHONY: run
 run: local-services-up ## run the local development server
@@ -113,14 +124,16 @@ shell: db-up ## Django shell with local env files
 	$(MANAGE) shell
 
 .PHONY: migrate
-migrate: db-up ## apply database migrations
-	$(MANAGE) migrate
+migrate: db-bootstrap ## apply database migrations from the host
+	$(LOCAL_RUN) --env-file .envs/.local/.postgres-migrate python manage.py migrate
 
 .PHONY: migrations
 migrations: ## generate database migrations
 	$(MANAGE) makemigrations
 
 .PHONY: test
+# pytest-django needs a login that can create the test database.
+test test-vmi-integration: LOCAL_RUN += --env-file .envs/.local/.postgres-admin
 test: db-up ## run tests
 	$(LOCAL_RUN) pytest
 
@@ -135,14 +148,6 @@ build-e2e-test-client-image: ## build the E2E test client image (override E2E_IM
 .PHONY: test-e2e-local
 test-e2e-local: E2E_ENV := --env-file e2e_tests/local.env
 test-e2e-local: test-e2e ## run E2E tests against the running local application and mock OAuth server
-
-.PHONY: run-db-baseline
-run-db-baseline: ## run db-baseline container
-	$(COMPOSE) run --build db-baseline
-
-.PHONY: run-db-baseline-check
-run-db-baseline-check: ## run db-baseline container (dry-run mode)
-	$(COMPOSE) run --build -e DRY_RUN=true db-baseline
 
 .PHONY: test-db-baseline
 test-db-baseline: ## run db-baseline tests
