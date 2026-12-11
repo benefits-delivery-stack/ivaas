@@ -27,6 +27,36 @@ MASTER_PASSWORD = "baseline_test_master_pw"  # noqa: S105 - deterministic test c
 
 SSLMODE = "prefer"
 
+# Environment variable db-baseline uses. Cleared before each test so settings
+# in local shell or CI job can't change what the tests run.
+_TOOL_ENV_VARS = (
+    # connection and credentials
+    "DB_HOST",
+    "DB_PORT",
+    "DB_NAME",
+    "DB_SSLMODE",
+    "DB_SSLROOTCERT",
+    "DB_CONNECT_RETRIES",
+    "DB_MASTER_SECRET",
+    "DB_MASTER_USER",
+    "DB_MASTER_PASSWORD",
+    # behaviour
+    "ENABLE_RDS_IAM",
+    "REVOKE_PUBLIC_DB_ACCESS",
+    "DRY_RUN",
+    "EXTENSIONS",
+    "EXTENSION_SCHEMA",
+    "LOG_LEVEL",
+    # names
+    "APP_SCHEMA",
+    "APP_ROLE",
+    "MIGRATOR_ROLE",
+    "APP_IAM_USER",
+    "MIGRATOR_IAM_USER",
+    "APP_USER",
+    "MIGRATOR_USER",
+)
+
 
 @dataclass
 class Env:
@@ -120,7 +150,7 @@ def env(admin_dsn: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
             sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(e.dbname), sql.Identifier(MASTER_USER))
         )
 
-    for var in ("DB_MASTER_SECRET", "DB_HOST", "DB_NAME", "ENABLE_RDS_IAM", "DRY_RUN"):
+    for var in _TOOL_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("DB_MASTER_USER", MASTER_USER)
     monkeypatch.setenv("DB_MASTER_PASSWORD", MASTER_PASSWORD)

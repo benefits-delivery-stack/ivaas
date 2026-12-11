@@ -174,17 +174,6 @@ def test_existing_tables_get_grants_on_rerun(env: Env) -> None:
 # ---------------------------------------------------------------------------
 # required names
 # ---------------------------------------------------------------------------
-_NAME_VARS = (
-    "APP_SCHEMA",
-    "APP_ROLE",
-    "MIGRATOR_ROLE",
-    "APP_IAM_USER",
-    "MIGRATOR_IAM_USER",
-    "APP_USER",
-    "MIGRATOR_USER",
-)
-
-
 def argv_with(env: Env, *names: str, extra: tuple[str, ...] = ()) -> list[str]:
     """Connection flags plus only the given name fields (Env.names() keys)."""
     args = ["--host", env.host, "--port", str(env.port), "--dbname", env.dbname, "--sslmode", SSLMODE]
@@ -193,13 +182,6 @@ def argv_with(env: Env, *names: str, extra: tuple[str, ...] = ()) -> list[str]:
     return [*args, *extra]
 
 
-@pytest.fixture
-def no_name_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in _NAME_VARS:
-        monkeypatch.delenv(var, raising=False)
-
-
-@pytest.mark.usefixtures("no_name_env")
 @pytest.mark.parametrize(
     ("iam", "expected", "not_expected"),
     [
@@ -220,7 +202,6 @@ def test_missing_names_are_reported_together(
         assert f"{var}/" not in err
 
 
-@pytest.mark.usefixtures("no_name_env")
 def test_names_can_come_from_environment(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     n = env.names()
     for var, key in [
@@ -235,14 +216,12 @@ def test_names_can_come_from_environment(env: Env, monkeypatch: pytest.MonkeyPat
     assert (cfg.names.schema, cfg.names.app_user) == (n["schema"], n["app_user"])
 
 
-@pytest.mark.usefixtures("no_name_env")
 def test_empty_required_name_is_rejected(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_SCHEMA", "")
     with pytest.raises(SystemExit):
         parse_args(argv_with(env, "app_role", "migrator_role", "app_user", "migrator_user"))
 
 
-@pytest.mark.usefixtures("no_name_env")
 @pytest.mark.parametrize(
     ("iam", "users"),
     [("false", ("app_user", "migrator_user")), ("true", ("app_iam_user", "migrator_iam_user"))],
