@@ -59,5 +59,5 @@ done
 
 echo "PostgreSQL ready on 127.0.0.1:$PG_PORT"
 
-DB_BASELINE_TEST_ADMIN_DSN="postgresql://postgres:${PG_PASSWORD}@127.0.0.1:${PG_PORT}/postgres" \
+DB_BASELINE_TEST_ADMIN_DSN="postgresql://postgres:${PG_PASSWORD}@127.0.0.1:${PG_PORT}/postgres?sslmode=prefer" \
     uv run pytest "$@"
