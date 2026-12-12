@@ -1,15 +1,22 @@
-"""Integration-test fixtures.
+"""Test fixtures.
 
-Tests need a PostgreSQL server (e.g., a postgres container).
-Point them at it with DB_BASELINE_TEST_ADMIN_DSN, a superuser DSN
-used only to set up an RDS-like environment:
+Fixtures:
 
-  * a non-superuser `master` role with CREATEROLE + CREATEDB (like the RDS master user)
-  * an `rds_iam` NOLOGIN role that `master` can grant (like RDS)
-  * a fresh database per test, owned by `master`
+  * clean_tool_env (autouse): every test starts with the tool's environment
+    variables cleared and the test master credentials set.
+  * env: a fresh database for tests that run the tool. Needs a real PostgreSQL
+    server (16+, for GRANT ... WITH INHERIT/SET), with or without TLS, given by
+    DB_BASELINE_TEST_ADMIN_DSN: a superuser DSN used only to set up an RDS-like
+    environment:
+      - a non-superuser `master` role with CREATEROLE + CREATEDB (like the RDS master user)
+      - an `rds_iam` NOLOGIN role that `master` can grant (like RDS)
+      - a fresh database per test, owned by `master`
+    Without the DSN, these tests are skipped.
+  * config_env: names and connection values only, for tests that just parse
+    arguments. No database, so these tests run without the DSN.
 
 Each test uses uniquely suffixed role/schema names so tests never collide in the
-cluster-wide role namespace. Without the env var, the suite is skipped.
+cluster-wide role namespace.
 """
 
 import os
@@ -27,7 +34,7 @@ MASTER_PASSWORD = "baseline_test_master_pw"  # noqa: S105 - deterministic test c
 
 SSLMODE = "prefer"
 
-# Environment variable db-baseline uses. Cleared before each test so settings
+# Every environment variable main.py reads. Cleared before each test so settings
 # in local shell or CI job can't change what the tests run.
 _TOOL_ENV_VARS = (
     # connection and credentials
@@ -133,8 +140,25 @@ def admin_dsn() -> str:
     return dsn
 
 
+@pytest.fixture(autouse=True)
+def clean_tool_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Runs for every test: no setting from the shell or CI job can leak in."""
+    for var in _TOOL_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("DB_MASTER_USER", MASTER_USER)
+    monkeypatch.setenv("DB_MASTER_PASSWORD", MASTER_PASSWORD)
+
+
 @pytest.fixture
-def env(admin_dsn: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
+def config_env() -> Env:
+    """Names and connection values for tests that only parse arguments; no database."""
+    suffix = uuid.uuid4().hex[:8]
+    return Env(host="localhost", port=5432, dbname=f"baseline_test_{suffix}", suffix=suffix, admin_dsn="")
+
+
+@pytest.fixture
+def env(admin_dsn: str) -> Iterator[Env]:
+    """A fresh database owned by the test master; dropped, with the test's roles, afterwards."""
     info = conninfo_to_dict(admin_dsn)
     suffix = uuid.uuid4().hex[:8]
     e = Env(
@@ -149,11 +173,6 @@ def env(admin_dsn: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
         conn.execute(
             sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(e.dbname), sql.Identifier(MASTER_USER))
         )
-
-    for var in _TOOL_ENV_VARS:
-        monkeypatch.delenv(var, raising=False)
-    monkeypatch.setenv("DB_MASTER_USER", MASTER_USER)
-    monkeypatch.setenv("DB_MASTER_PASSWORD", MASTER_PASSWORD)
 
     yield e
 

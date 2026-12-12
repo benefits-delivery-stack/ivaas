@@ -173,7 +173,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
         help="libpq sslmode (default verify-full). allow/prefer may connect without "
         "TLS and are meant only for local development",
     )
-    conn.add_argument("--sslrootcert", default=os.environ.get("DB_SSLROOTCERT", "/etc/ssl/certs/rds-global-bundle.pem"))
+    conn.add_argument("--sslrootcert", default=os.environ.get("DB_SSLROOTCERT"))
     conn.add_argument("--connect-retries", type=int, default=int(os.environ.get("DB_CONNECT_RETRIES", "5")))
 
     beh = p.add_argument_group("behaviour")
@@ -232,6 +232,9 @@ def parse_args(argv: list[str] | None = None) -> Config:
             "app_user": "APP_USER/--app-user",
             "migrator_user": "MIGRATOR_USER/--migrator-user",
         }
+    if a.sslmode in _VERIFYING_SSLMODES:
+        # Make the trusted CA explicit: unset, libpq would silently trust ~/.postgresql/root.crt.
+        required["sslrootcert"] = "DB_SSLROOTCERT/--sslrootcert"
     missing = [label for attr, label in required.items() if not getattr(a, attr)]
     if missing:
         p.error(f"required but not set: {', '.join(missing)}")
@@ -258,9 +261,11 @@ def parse_args(argv: list[str] | None = None) -> Config:
         )
 
     user, password = _master_credentials()
+    # "system" is libpq's keyword for the OS trust store (e.g. RDS Proxy's ACM
+    # certificates), not a file path.
     sslrootcert = a.sslrootcert if a.sslmode in _VERIFYING_SSLMODES else None
-    if sslrootcert and not os.path.isfile(sslrootcert):
-        raise SystemExit(f"sslrootcert {sslrootcert!r} not found")
+    if sslrootcert and sslrootcert != "system" and not os.path.isfile(sslrootcert):
+        raise SystemExit(f"DB_SSLROOTCERT/--sslrootcert file {sslrootcert!r} not found")
 
     return Config(
         host=a.host,

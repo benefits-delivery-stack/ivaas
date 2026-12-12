@@ -1,3 +1,4 @@
+import pathlib
 from collections.abc import Iterator
 
 import psycopg
@@ -190,10 +191,10 @@ def argv_with(env: Env, *names: str, extra: tuple[str, ...] = ()) -> list[str]:
     ],
 )
 def test_missing_names_are_reported_together(
-    env: Env, capsys: pytest.CaptureFixture[str], iam: str, expected: list[str], not_expected: list[str]
+    config_env: Env, capsys: pytest.CaptureFixture[str], iam: str, expected: list[str], not_expected: list[str]
 ) -> None:
     with pytest.raises(SystemExit) as exc:
-        parse_args(argv_with(env, extra=("--enable-rds-iam", iam)))
+        parse_args(argv_with(config_env, extra=("--enable-rds-iam", iam)))
     assert exc.value.code == 2
     err = capsys.readouterr().err
     for var in ["APP_SCHEMA", "APP_ROLE", "MIGRATOR_ROLE", *expected]:
@@ -202,8 +203,8 @@ def test_missing_names_are_reported_together(
         assert f"{var}/" not in err
 
 
-def test_names_can_come_from_environment(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    n = env.names()
+def test_names_can_come_from_environment(config_env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    n = config_env.names()
     for var, key in [
         ("APP_SCHEMA", "schema"),
         ("APP_ROLE", "app_role"),
@@ -212,14 +213,14 @@ def test_names_can_come_from_environment(env: Env, monkeypatch: pytest.MonkeyPat
         ("MIGRATOR_USER", "migrator_user"),
     ]:
         monkeypatch.setenv(var, n[key])
-    cfg = parse_args(argv_with(env))
+    cfg = parse_args(argv_with(config_env))
     assert (cfg.names.schema, cfg.names.app_user) == (n["schema"], n["app_user"])
 
 
-def test_empty_required_name_is_rejected(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_empty_required_name_is_rejected(config_env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_SCHEMA", "")
     with pytest.raises(SystemExit):
-        parse_args(argv_with(env, "app_role", "migrator_role", "app_user", "migrator_user"))
+        parse_args(argv_with(config_env, "app_role", "migrator_role", "app_user", "migrator_user"))
 
 
 @pytest.mark.parametrize(
@@ -342,15 +343,36 @@ def test_preload_check_is_skipped_when_setting_is_unreadable(env: Env, caplog: p
     assert "cannot read shared_preload_libraries" in caplog.text
 
 
+@pytest.mark.parametrize("sslmode", ["verify-ca", "verify-full"])
+def test_sslrootcert_required_for_verifying_modes(
+    config_env: Env, capsys: pytest.CaptureFixture[str], sslmode: str
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        parse_args(config_env.argv("--sslmode", sslmode))
+    assert exc.value.code == 2
+    assert "DB_SSLROOTCERT/--sslrootcert" in capsys.readouterr().err
+
+
+def test_sslrootcert_system_is_not_a_file_path(config_env: Env) -> None:
+    cfg = parse_args(config_env.argv("--sslmode", "verify-full", "--sslrootcert", "system"))
+    assert cfg.sslrootcert == "system"
+
+
+@pytest.mark.parametrize("sslmode", ["allow", "prefer", "require"])
+def test_sslrootcert_not_needed_for_other_modes(config_env: Env, sslmode: str) -> None:
+    cfg = parse_args(config_env.argv("--sslmode", sslmode))
+    assert cfg.sslrootcert is None
+
+
 @pytest.mark.parametrize("value", ["pg_trgm,pg_trgm", "bad name", "Pg_Trgm;drop"])
-def test_invalid_extension_lists_are_rejected(env: Env, value: str) -> None:
+def test_invalid_extension_lists_are_rejected(config_env: Env, value: str) -> None:
     with pytest.raises(SystemExit):
-        parse_args(env.argv("--extensions", value))
+        parse_args(config_env.argv("--extensions", value))
 
 
-def test_extension_schema_must_differ_from_app_schema(env: Env) -> None:
+def test_extension_schema_must_differ_from_app_schema(config_env: Env) -> None:
     with pytest.raises(SystemExit):
-        parse_args(env.argv("--extension-schema", env.names()["schema"]))
+        parse_args(config_env.argv("--extension-schema", config_env.names()["schema"]))
 
 
 # ---------------------------------------------------------------------------
