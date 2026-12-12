@@ -89,7 +89,7 @@ db-reset: ## recreate the local docker PostgreSQL database
 .PHONY: db-bootstrap
 db-bootstrap: db-up ## provision the local database schema and logins
 	@$(MAKE) --no-print-directory db-baseline
-	$(COMPOSE) exec postgres psql -U postgres \
+	$(COMPOSE) exec postgres psql -U postgres -v ON_ERROR_STOP=1 \
 		-c "ALTER ROLE migrate_user PASSWORD 'migrate_user_localdev';" -c "ALTER ROLE app_user PASSWORD 'app_user_localdev';"
 
 .PHONY: db-baseline
@@ -110,7 +110,7 @@ down: ## stop the local containerized application
 
 .PHONY: docker-migrate
 docker-migrate: db-bootstrap ## apply migrations from a separate api container
-	$(COMPOSE) run --build --rm --env-from-file income-verification-api/.envs/.local/.postgres-migrate $(DOCKER_API_NAME) python manage.py migrate
+	$(COMPOSE) run --rm --build --env-from-file income-verification-api/.envs/.local/.postgres-migrate $(DOCKER_API_NAME) python manage.py migrate
 
 .PHONY: run
 run: local-services-up ## run the local development server
