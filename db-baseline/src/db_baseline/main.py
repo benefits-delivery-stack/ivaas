@@ -482,6 +482,19 @@ def provision(conn: psycopg.Connection, cfg: Config) -> list[str]:
                 "(not an RDS/Aurora instance, or IAM DB auth unsupported)."
             )
 
+        # schema owner pre-check (fail before any change)
+        row = run.read(
+            "SELECT pg_get_userbyid(nspowner) FROM pg_catalog.pg_namespace WHERE nspname = %s",
+            (n.schema,),
+        ).fetchone()
+        schema_owner: str | None = row[0] if row else None
+        if schema_owner is not None and schema_owner != n.migrator_role:
+            raise RuntimeError(
+                f"schema {n.schema} is owned by {schema_owner}, not MIGRATOR_ROLE={n.migrator_role}; "
+                "db-baseline doesn't transfer ownership. To rename the role, run "
+                f'ALTER ROLE "{schema_owner}" RENAME TO "{n.migrator_role}" and re-run db-baseline.'
+            )
+
         # extension pre-checks (fail before any change)
         extension_creates = plan_extensions(run, cfg)
 
@@ -529,27 +542,13 @@ def provision(conn: psycopg.Connection, cfg: Config) -> list[str]:
                 run.write(stmt)
 
         # schema
-        row = run.read(
-            "SELECT pg_get_userbyid(nspowner) FROM pg_catalog.pg_namespace WHERE nspname = %s",
-            (n.schema,),
-        ).fetchone()
-        if row is None:
+        if schema_owner is None:
             run.write(
                 sql.SQL("CREATE SCHEMA {} AUTHORIZATION {}").format(
                     sql.Identifier(n.schema), sql.Identifier(n.migrator_role)
                 )
             )
             log.info("creating schema %s owned by %s", n.schema, n.migrator_role)
-        elif row[0] != n.migrator_role:
-            log.warning(
-                "schema %s owned by %s; transferring ownership to %s (objects inside are NOT reassigned)",
-                n.schema,
-                row[0],
-                n.migrator_role,
-            )
-            run.write(
-                sql.SQL("ALTER SCHEMA {} OWNER TO {}").format(sql.Identifier(n.schema), sql.Identifier(n.migrator_role))
-            )
         else:
             log.info("schema %s exists, owned by %s", n.schema, n.migrator_role)
 

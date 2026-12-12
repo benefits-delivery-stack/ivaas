@@ -171,6 +171,64 @@ def test_existing_tables_get_grants_on_rerun(env: Env) -> None:
         ).fetchone() == (True,)
 
 
+def test_changed_migrator_role_fails_before_changes(env: Env, caplog: pytest.LogCaptureFixture) -> None:
+    """Schema and tables owned by the old migrator role: stop with a fix, change nothing."""
+    n = env.names()
+    assert main(env.argv()) == 0
+    set_password(env, n["migrator_user"], "mig-pw")
+    with env.connect(n["migrator_user"], "mig-pw") as conn:
+        conn.execute("CREATE TABLE widgets (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY)")
+
+    new_role = f"migrator_role_new_{env.suffix}"
+    before = catalog_snapshot(env)
+    for extra in ((), ("--dry-run",)):
+        caplog.clear()
+        assert main(env.argv("--migrator-role", new_role, *extra)) == 1
+        assert f"schema {n['schema']} is owned by {n['migrator_role']}, not MIGRATOR_ROLE={new_role}" in caplog.text
+        assert f'ALTER ROLE "{n["migrator_role"]}" RENAME TO "{new_role}"' in caplog.text
+    assert catalog_snapshot(env) == before
+    with env.admin(env.dbname) as conn:
+        assert role(conn, new_role) is None
+
+
+def test_renamed_migrator_role_is_picked_up_on_rerun(env: Env) -> None:
+    """The fix the error suggests: rename the role, then re-run with the new name."""
+    n = env.names()
+    assert main(env.argv()) == 0
+    set_password(env, n["migrator_user"], "mig-pw")
+    with env.connect(n["migrator_user"], "mig-pw") as conn:
+        conn.execute("CREATE TABLE widgets (i int)")
+
+    new_role = f"migrator_role_new_{env.suffix}"
+    with env.connect() as conn:
+        conn.execute(
+            sql.SQL("ALTER ROLE {} RENAME TO {}").format(sql.Identifier(n["migrator_role"]), sql.Identifier(new_role))
+        )
+    try:
+        assert main(env.argv("--migrator-role", new_role)) == 0
+        with env.connect(n["migrator_user"], "mig-pw") as conn:
+            assert conn.execute("SELECT current_user").fetchone() == (new_role,)
+        with env.admin(env.dbname) as conn:
+            assert conn.execute("SELECT tableowner FROM pg_tables WHERE tablename = 'widgets'").fetchone() == (
+                new_role,
+            )
+    finally:
+        with env.admin() as conn:  # the env fixture only drops the original names
+            conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(env.dbname)))
+            conn.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(new_role)))
+
+
+def test_schema_owned_by_another_role_fails_before_changes(env: Env, caplog: pytest.LogCaptureFixture) -> None:
+    """A schema pre-created by someone else (here the master) is not taken over."""
+    n = env.names()
+    with env.connect() as conn:
+        conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(n["schema"])))
+    before = catalog_snapshot(env)
+    assert main(env.argv()) == 1
+    assert f"schema {n['schema']} is owned by {MASTER_USER}" in caplog.text
+    assert catalog_snapshot(env) == before
+
+
 # ---------------------------------------------------------------------------
 # required names
 # ---------------------------------------------------------------------------
