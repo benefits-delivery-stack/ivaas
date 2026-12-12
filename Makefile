@@ -17,6 +17,7 @@ SYNC := $(UV) sync
 RUN_NO_SYNC := $(UV) run --no-sync
 LOCAL_RUN := $(RUN_NO_SYNC) $(ENV)
 MANAGE := $(LOCAL_RUN) python manage.py
+DB_BASELINE_UV_RUN := cd db-baseline && uv run
 
 # To use nested, adapter-specific Makefile commands, add them here:
 include $(API_DIR)/packages/adapters/dpw-vmi/Makefile
@@ -157,20 +158,20 @@ test-db-baseline: ## run db-baseline tests
 quality-fix: ## Apply available automatic fixes for python package quality violations
 	$(RUN_NO_SYNC) ruff format . ../e2e_tests
 	$(RUN_NO_SYNC) ruff check --fix . ../e2e_tests
-	cd db-baseline && uv run ruff check --fix .
-	cd db-baseline && uv run ruff format .
+	$(DB_BASELINE_UV_RUN) ruff check --fix .
+	$(DB_BASELINE_UV_RUN) ruff format .
 
 .PHONY: quality-check
 quality-check: ## run all required checks
 	$(RUN_NO_SYNC) ruff format --check . ../e2e_tests
 	$(RUN_NO_SYNC) ruff check . ../e2e_tests
-	cd db-baseline && uv run ruff format --check .
-	cd db-baseline && uv run ruff check .
+	$(DB_BASELINE_UV_RUN) ruff format --check .
+	$(DB_BASELINE_UV_RUN) ruff check .
 	$(MANAGE) check
 	$(MANAGE) makemigrations --check --dry-run
 	$(LOCAL_RUN) mypy .
 	$(LOCAL_RUN) mypy ../e2e_tests
-	cd db-baseline && uv run mypy .
+	$(DB_BASELINE_UV_RUN) mypy .
 
 .PHONY: django-secret-key
 django-secret-key: ## generate string for DJANGO_SECRET_KEY
