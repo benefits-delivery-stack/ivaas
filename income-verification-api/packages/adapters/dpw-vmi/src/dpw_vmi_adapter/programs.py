@@ -32,6 +32,7 @@ class DpwVmiProgram:
     invitations_enabled: bool = False
     invitation_base_url: str = ""
     invitation_api_key: str = field(default="", repr=False)
+    invitation_custom_attributes: Mapping[str, bool] = field(default_factory=dict)
     s3_destination_bucket: str = ""
     s3_destination_region: str = ""
     s3_destination_prefix: str = ""
@@ -65,7 +66,14 @@ def configured_programs() -> tuple[DpwVmiProgram, ...]:
                     enabled=invitations_enabled,
                 ),
                 invitation_api_key=_validated_invitation_api_key(
-                    program_id, configuration.get("invitation_api_key"), enabled=invitations_enabled
+                    program_id,
+                    configuration.get("invitation_api_key"),
+                    enabled=invitations_enabled,
+                ),
+                invitation_custom_attributes=_validated_invitation_custom_attributes(
+                    program_id,
+                    configuration.get("invitation_custom_attributes"),
+                    enabled=invitations_enabled,
                 ),
                 s3_destination_bucket=_managed_setting(
                     program_id, configuration, "s3_destination_bucket"
@@ -151,6 +159,40 @@ def _validated_invitation_api_key(program_id: str, value: object, *, enabled: bo
             f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_api_key'] must be configured."
         )
     return value
+
+
+def _validated_invitation_custom_attributes(
+    program_id: str, value: object, *, enabled: bool
+) -> Mapping[str, bool]:
+    if not enabled:
+        return {}
+    reserved = {"program_id", "correlation_id", "verification_id"}
+    rules: dict[str, bool] = {}
+    if not isinstance(value, list):
+        raise ImproperlyConfigured(
+            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_custom_attributes'] "
+            "must be a list of attribute rules."
+        )
+    for rule in value:
+        if not isinstance(rule, Mapping) or set(rule) != {"name", "isRequired"}:
+            raise ImproperlyConfigured(
+                f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_custom_attributes'] "
+                "entries must have a name and isRequired boolean."
+            )
+        name, is_required = rule["name"], rule["isRequired"]
+        if (
+            not isinstance(name, str)
+            or not name
+            or name in reserved
+            or name in rules
+            or not isinstance(is_required, bool)
+        ):
+            raise ImproperlyConfigured(
+                f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_custom_attributes'] "
+                "has an invalid or duplicate attribute rule."
+            )
+        rules[name] = is_required
+    return rules
 
 
 def _managed_setting(program_id: str, configuration: Mapping[str, object], name: str) -> str:

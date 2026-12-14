@@ -12,6 +12,7 @@ from ninja.security import APIKeyHeader
 
 from dpw_vmi_adapter.apps import DpwVmiAdapterConfig
 from dpw_vmi_adapter.signing import verify
+from dpw_vmi_adapter.transport import VMI_CONFIRMATION_CODE_HEADER, VMI_TIMESTAMP_HEADER
 
 logger = logging.getLogger(__name__)
 _SIGNATURE_PATTERN = re.compile(r"[0-9a-f]{128}\Z")
@@ -43,7 +44,7 @@ class DpwVmiSignature(APIKeyHeader):
     @override
     def authenticate(self, request: HttpRequest, signature: str | None) -> str:
         configuration = cast(DpwVmiAdapterConfig, apps.get_app_config("dpw_vmi_adapter"))
-        timestamp = request.headers.get("X-VMI-Timestamp")
+        timestamp = request.headers.get(VMI_TIMESTAMP_HEADER)
         if timestamp is None:
             _reject("missing_timestamp", "Missing X-VMI-Timestamp header.")
         if len(timestamp) > 20 or not timestamp.isascii() or not timestamp.isdigit():
@@ -54,7 +55,7 @@ class DpwVmiSignature(APIKeyHeader):
             _reject("missing_signature", "Missing X-VMI-Signature header.")
         if _SIGNATURE_PATTERN.fullmatch(signature) is None:
             _reject("invalid_signature", "X-VMI-Signature must be 128 lowercase hex characters.")
-        confirmation_code = request.headers.get("X-VMI-Confirmation-Code")
+        confirmation_code = request.headers.get(VMI_CONFIRMATION_CODE_HEADER)
         if not confirmation_code or not confirmation_code.strip():
             _reject("missing_confirmation_code", "Missing X-VMI-Confirmation-Code header.")
         if not verify(

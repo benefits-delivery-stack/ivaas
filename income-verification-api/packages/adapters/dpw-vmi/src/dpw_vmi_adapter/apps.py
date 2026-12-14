@@ -20,7 +20,7 @@ class DpwVmiAdapterConfig(AppConfig):
         s3_inbox_prefix: Optional object-key prefix accepted for managed file delivery.
         s3_inbox_bucket: Trusted source bucket for managed deliveries.
         s3_endpoint_url: Optional local S3 emulator URL.
-        program: Sole program configured to receive forwarded VMI webhooks.
+        programs_by_id: Programs configured for VMI webhook delivery.
     """
 
     name = "dpw_vmi_adapter"
@@ -55,18 +55,13 @@ class DpwVmiAdapterConfig(AppConfig):
                 "configuration in PROGRAMS."
             )
 
-        # TODO: Once VMI returns program_id in webhook custom attributes, remove this check
-        #       and route each request to its identified program.
-        if len(programs) > 1:
-            raise ImproperlyConfigured(
-                "dpw_vmi_adapter currently supports only one program with a 'dpw_vmi' "
-                f"configuration in PROGRAMS; found {len(programs)}."
-            )
-        self.program: DpwVmiProgram = programs[0]
+        self.programs_by_id: dict[str, DpwVmiProgram] = {
+            program.program_id: program for program in programs
+        }
         self._configure_invitations(configuration, programs)
         self.s3_inbox_bucket = configuration.get("s3_inbox_bucket", "")
         self.s3_endpoint_url = configuration.get("s3_endpoint_url", "")
-        if self.program.managed_vmi_file_delivery_enabled and (
+        if any(program.managed_vmi_file_delivery_enabled for program in programs) and (
             not isinstance(self.s3_inbox_bucket, str) or not self.s3_inbox_bucket
         ):
             raise ImproperlyConfigured(

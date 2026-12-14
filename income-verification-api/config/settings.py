@@ -53,6 +53,12 @@ PROGRAMS: Mapping[str, Mapping[str, Mapping[str, object]]] = {
             "invitations_enabled": env.bool("COBEES_VMI_INVITATIONS_ENABLED", default=False),
             "invitation_base_url": env.str("COBEES_VMI_INVITATION_BASE_URL", default=""),
             "invitation_api_key": env.str("COBEES_VMI_INVITATION_API_KEY", default=""),
+            "invitation_custom_attributes": [
+                {"name": "application_id", "isRequired": True},
+                {"name": "case_number", "isRequired": False},
+                {"name": "county_id", "isRequired": False},
+                {"name": "peak_tracking_number", "isRequired": False},
+            ],
             "managed_vmi_file_delivery_enabled": env.bool(
                 "COBEES_VMI_MANAGED_FILE_DELIVERY_ENABLED", default=False
             ),

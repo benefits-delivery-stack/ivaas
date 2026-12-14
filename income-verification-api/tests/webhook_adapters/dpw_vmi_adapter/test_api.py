@@ -35,7 +35,8 @@ SIGNED_AT = 1_700_000_000
 OBJECT_KEY = "VMI_01234567-89ab-cdef-0123-456789abcdef_20261117_Conf-TESTCONF123.tar.gz"
 BODY = (
     b'{"event_type":"ReportSubmission","report_metadata":{"confirmation_code":"report-123"},'
-    b'"employment_records":42}'
+    b'"client_information":{"program_id":"test-program",'
+    b'"verification_id":"8c3d1e90-5a27-4b6f-9e14-2f7b0c9a5d31"},"employment_records":42}'
 )
 AUTHENTICATION_ERROR = {
     "error_code": "WEBHOOK_AUTHENTICATION_FAILED",
@@ -49,9 +50,20 @@ PROGRAMS = {
             "invitations_enabled": True,
             "invitation_base_url": "https://dpw.example",
             "invitation_api_key": "dpw-test-invitation-key",
+            "invitation_custom_attributes": [
+                {"name": "application_id", "isRequired": True},
+                {"name": "case_number", "isRequired": False},
+                {"name": "county_id", "isRequired": False},
+                {"name": "peak_tracking_number", "isRequired": False},
+            ],
             "managed_vmi_file_delivery_enabled": False,
         },
     },
+}
+INVITATION_CORRELATION_ID = "8c3d1e90-5a27-4b6f-9e14-2f7b0c9a5d31:APP-2026-004471"
+INVITATION_HEADERS = {
+    "Authorization": f"Bearer {TEST_ACCESS_TOKEN}",
+    "Correlation-Id": INVITATION_CORRELATION_ID,
 }
 
 
@@ -93,6 +105,12 @@ def signed_headers(
 def forward_webhook_mock(dpw_vmi_adapter: None, monkeypatch: pytest.MonkeyPatch) -> Mock:
     mock = Mock(return_value=ProgramResponse(200, b"", None))
     monkeypatch.setattr("dpw_vmi_adapter.api.forward_webhook", mock)
+    monkeypatch.setattr("dpw_vmi_adapter.api.record_invitation", Mock())
+    monkeypatch.setattr("dpw_vmi_adapter.api.record_report_program", Mock(return_value=True))
+    monkeypatch.setattr(
+        "dpw_vmi_adapter.api.program_for_confirmation_code",
+        Mock(return_value="test-program"),
+    )
     return mock
 
 
@@ -140,31 +158,59 @@ def test_dpw_vmi_openapi_schema_is_available(client: Client) -> None:
     paths = response.json()["paths"]
     invitation = paths["/api/dpw-vmi/v1/invitations"]["post"]
     assert invitation["security"] == [{"ProgramOAuth2ClientCredentials": [REQUIRED_SCOPE]}]
+    assert "Correlation-Id" in invitation["responses"]["201"]["headers"]
     assert WEBHOOK_URL not in paths
 
 
 @pytest.mark.usefixtures("dpw_vmi_adapter", "configured_api_authentication")
-def test_create_invitation_forwards_body_and_returns_dpw_response(
+def test_create_invitation_adds_attributes_and_returns_tracking_id(
     client: Client, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    body = b'{"custom_attributes":{"application_id":"sensitive-id"},"expiration_days":7}'
+    body = (
+        b'{"custom_attributes":{"application_id":"sensitive-id","case_number":"case-1",'
+        b'"county_id":"county-1","peak_tracking_number":"peak-1"},"expiration_days":7}'
+    )
     dpw_body = (
         b'{"url":"https://dpw.example/secret-link","expiration_date":"2026-12-14","language":"en"}'
     )
     send = Mock(return_value=dpw_body)
     monkeypatch.setattr("dpw_vmi_adapter.api.send_invitation", send)
+    record_invitation = Mock()
+    monkeypatch.setattr("dpw_vmi_adapter.api.record_invitation", record_invitation)
 
     with caplog.at_level(logging.INFO, logger="dpw_vmi_adapter.api"):
         response = client.post(
             "/api/dpw-vmi/v1/invitations",
             data=body,
             content_type="application/json",
-            headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+            headers=INVITATION_HEADERS,
         )
 
     assert response.status_code == 201
-    assert response.content == dpw_body
-    assert send.call_args.args == (body,)
+    verification_id = response.json()["verification_id"]
+    assert UUID(verification_id).version == 4
+    assert response.json() == {
+        **json.loads(dpw_body),
+        "verification_id": verification_id,
+    }
+    assert response.headers["Correlation-Id"] == INVITATION_CORRELATION_ID
+    assert record_invitation.call_args.kwargs == {
+        "verification_id": UUID(verification_id),
+        "program_id": "test-program",
+    }
+    sent_body = json.loads(send.call_args.args[0])
+    assert sent_body == {
+        "custom_attributes": {
+            "application_id": "sensitive-id",
+            "case_number": "case-1",
+            "county_id": "county-1",
+            "peak_tracking_number": "peak-1",
+            "program_id": "test-program",
+            "correlation_id": INVITATION_CORRELATION_ID,
+            "verification_id": verification_id,
+        },
+        "expiration_days": 7,
+    }
     assert send.call_args.kwargs == {
         "base_url": "https://dpw.example",
         "api_key": "dpw-test-invitation-key",
@@ -177,6 +223,31 @@ def test_create_invitation_forwards_body_and_returns_dpw_response(
 
 
 @pytest.mark.usefixtures("dpw_vmi_adapter", "configured_api_authentication")
+def test_create_invitation_omits_optional_attributes(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    send = Mock(
+        return_value=b'{"url":"https://dpw.example/link","expiration_date":"2026-12-14","language":"en"}'
+    )
+    monkeypatch.setattr("dpw_vmi_adapter.api.send_invitation", send)
+
+    response = client.post(
+        "/api/dpw-vmi/v1/invitations",
+        data=b'{"custom_attributes":{"application_id":"app-1"}}',
+        content_type="application/json",
+        headers=INVITATION_HEADERS,
+    )
+
+    assert response.status_code == 201
+    assert set(json.loads(send.call_args.args[0])["custom_attributes"]) == {
+        "application_id",
+        "program_id",
+        "correlation_id",
+        "verification_id",
+    }
+
+
+@pytest.mark.usefixtures("dpw_vmi_adapter", "configured_api_authentication")
 def test_create_invitation_requires_oauth_and_attributes(
     client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -185,23 +256,106 @@ def test_create_invitation_requires_oauth_and_attributes(
     url = "/api/dpw-vmi/v1/invitations"
 
     unauthenticated = client.post(url, data=b"{}", content_type="application/json")
+    missing_correlation_id = client.post(
+        url,
+        data=b'{"custom_attributes":{"application_id":"app-1"}}',
+        content_type="application/json",
+        headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+    )
+    invalid_correlation_id = client.post(
+        url,
+        data=b'{"custom_attributes":{"application_id":"app-1"}}',
+        content_type="application/json",
+        headers={**INVITATION_HEADERS, "Correlation-Id": "not-a-uuid"},
+    )
     missing_attributes = client.post(
         url,
         data=b"{}",
         content_type="application/json",
-        headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+        headers=INVITATION_HEADERS,
     )
     malformed_attributes = client.post(
         url,
         data=b'{"custom_attributes":[]}',
         content_type="application/json",
-        headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+        headers=INVITATION_HEADERS,
+    )
+    missing_application_id = client.post(
+        url,
+        data=b'{"custom_attributes":{}}',
+        content_type="application/json",
+        headers=INVITATION_HEADERS,
+    )
+    reserved_attribute = client.post(
+        url,
+        data=b'{"custom_attributes":{"application_id":"app-1","program_id":"other"}}',
+        content_type="application/json",
+        headers=INVITATION_HEADERS,
+    )
+    obsolete_case_id = client.post(
+        url,
+        data=b'{"custom_attributes":{"application_id":"app-1","case_id":"case-1"}}',
+        content_type="application/json",
+        headers=INVITATION_HEADERS,
     )
 
     assert unauthenticated.status_code == 401
+    assert missing_correlation_id.status_code == 400
+    assert invalid_correlation_id.status_code == 400
     assert missing_attributes.status_code == 400
     assert malformed_attributes.status_code == 400
+    assert missing_application_id.status_code == 400
+    assert reserved_attribute.status_code == 400
+    assert obsolete_case_id.status_code == 400
     send.assert_not_called()
+
+
+@pytest.mark.usefixtures("dpw_vmi_adapter", "configured_api_authentication")
+def test_invitation_uses_rules_for_authenticated_program(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dpw_vmi_adapter import api as adapter_api
+
+    configuration = apps.get_app_config("dpw_vmi_adapter")
+    assert isinstance(configuration, DpwVmiAdapterConfig)
+    monkeypatch.setitem(
+        configuration.programs_by_id,
+        "other-program",
+        replace(
+            configuration.programs_by_id["test-program"],
+            program_id="other-program",
+            invitation_custom_attributes={"reference": True},
+            invitation_base_url="https://other-dpw.example",
+        ),
+    )
+    monkeypatch.setattr(
+        adapter_api.api_authentication.authenticator,
+        "_program_resolver",
+        ConfiguredProgramResolver({TEST_CLIENT_ID: "other-program"}),
+    )
+    send = Mock(
+        return_value=b'{"url":"https://dpw.example/link","expiration_date":"2026-12-14","language":"en"}'
+    )
+    monkeypatch.setattr(adapter_api, "send_invitation", send)
+    url = "/api/dpw-vmi/v1/invitations"
+    invalid = client.post(
+        url,
+        data=b'{"custom_attributes":{"application_id":"app-1"}}',
+        content_type="application/json",
+        headers=INVITATION_HEADERS,
+    )
+    valid = client.post(
+        url,
+        data=b'{"custom_attributes":{"reference":"ref-1"}}',
+        content_type="application/json",
+        headers=INVITATION_HEADERS,
+    )
+
+    assert invalid.status_code == 400
+    assert valid.status_code == 201
+    assert send.call_count == 1
+    assert send.call_args.kwargs["base_url"] == "https://other-dpw.example"
+    assert json.loads(send.call_args.args[0])["custom_attributes"]["program_id"] == "other-program"
 
 
 @pytest.mark.usefixtures("dpw_vmi_adapter", "configured_api_authentication")
@@ -220,9 +374,9 @@ def test_create_invitation_rejects_other_authenticated_program(
 
     response = client.post(
         "/api/dpw-vmi/v1/invitations",
-        data=b'{"custom_attributes":{}}',
+        data=b'{"custom_attributes":{"application_id":"app-1"}}',
         content_type="application/json",
-        headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+        headers=INVITATION_HEADERS,
     )
 
     assert response.status_code == 403
@@ -236,22 +390,24 @@ def test_disabled_program_cannot_create_invitation(
 ) -> None:
     configuration = apps.get_app_config("dpw_vmi_adapter")
     assert isinstance(configuration, DpwVmiAdapterConfig)
-    original_program = configuration.program
+    original_program = configuration.programs_by_id["test-program"]
     send = Mock()
     monkeypatch.setattr("dpw_vmi_adapter.api.send_invitation", send)
     try:
-        configuration.program = replace(original_program, invitations_enabled=False)
+        configuration.programs_by_id["test-program"] = replace(
+            original_program, invitations_enabled=False
+        )
         response = client.post(
             "/api/dpw-vmi/v1/invitations",
-            data=b'{"custom_attributes":{}}',
+            data=b'{"custom_attributes":{"application_id":"app-1"}}',
             content_type="application/json",
-            headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+            headers=INVITATION_HEADERS,
         )
         assert response.status_code == 403
         assert response.json()["code"] == "FORBIDDEN"
         send.assert_not_called()
     finally:
-        configuration.program = original_program
+        configuration.programs_by_id["test-program"] = original_program
 
 
 @pytest.mark.usefixtures("dpw_vmi_adapter", "configured_api_authentication")
@@ -277,9 +433,9 @@ def test_create_invitation_maps_dpw_failures_without_exposing_body(
 
     response = client.post(
         "/api/dpw-vmi/v1/invitations",
-        data=b'{"custom_attributes":{}}',
+        data=b'{"custom_attributes":{"application_id":"app-1","case_number":"case-1"}}',
         content_type="application/json",
-        headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+        headers=INVITATION_HEADERS,
     )
 
     assert response.status_code == client_status
@@ -291,12 +447,14 @@ def test_create_invitation_maps_dpw_failures_without_exposing_body(
 def managed_vmi_file_delivery(dpw_vmi_adapter: None) -> Iterator[None]:
     configuration = apps.get_app_config("dpw_vmi_adapter")
     assert isinstance(configuration, DpwVmiAdapterConfig)
-    direct_program = configuration.program
-    configuration.program = replace(direct_program, managed_vmi_file_delivery_enabled=True)
+    direct_program = configuration.programs_by_id["test-program"]
+    configuration.programs_by_id["test-program"] = replace(
+        direct_program, managed_vmi_file_delivery_enabled=True
+    )
     try:
         yield
     finally:
-        configuration.program = direct_program
+        configuration.programs_by_id["test-program"] = direct_program
 
 
 @pytest.mark.usefixtures("dpw_vmi_adapter")
@@ -313,7 +471,10 @@ def test_webhook_is_acknowledged(
     monkeypatch.setattr("dpw_vmi_adapter.api.set_webhook_request_id", log_context_mock)
     with caplog.at_level(logging.INFO, logger="dpw_vmi_adapter.api"):
         response = client.post(
-            WEBHOOK_URL, data=BODY, content_type="application/json", headers=signed_headers()
+            WEBHOOK_URL,
+            data=BODY,
+            content_type="application/json",
+            headers=signed_headers(),
         )
 
     assert response.status_code == 200
@@ -330,6 +491,112 @@ def test_webhook_is_acknowledged(
     assert str(UUID(generated_id)) == generated_id
     assert forward_webhook_mock.call_args.kwargs["webhook_request_id"] == generated_id
     assert "X-IVaaS-Webhook-Request-Id" not in response.headers
+
+
+@pytest.mark.usefixtures("dpw_vmi_adapter")
+def test_report_routes_to_its_verified_program(
+    client: Client, monkeypatch: pytest.MonkeyPatch, forward_webhook_mock: Mock
+) -> None:
+    record_report_program = Mock(return_value=True)
+    monkeypatch.setattr("dpw_vmi_adapter.api.record_report_program", record_report_program)
+    configuration = apps.get_app_config("dpw_vmi_adapter")
+    assert isinstance(configuration, DpwVmiAdapterConfig)
+    other_program = replace(
+        configuration.programs_by_id["test-program"], program_id="other-program"
+    )
+    monkeypatch.setitem(configuration.programs_by_id, "other-program", other_program)
+    body = BODY.replace(b'"program_id":"test-program"', b'"program_id":"other-program"')
+    monkeypatch.setattr("dpw_vmi_adapter.security.time.time", lambda: SIGNED_AT)
+
+    response = client.post(
+        WEBHOOK_URL,
+        data=body,
+        content_type="application/json",
+        headers=signed_headers(body=body),
+    )
+
+    assert response.status_code == 200
+    assert forward_webhook_mock.call_args.kwargs["program"] is other_program
+    assert record_report_program.call_args.kwargs["program_id"] == "other-program"
+
+
+@pytest.mark.usefixtures("dpw_vmi_adapter")
+def test_report_rejects_missing_program_or_unowned_invitation(
+    client: Client, monkeypatch: pytest.MonkeyPatch, forward_webhook_mock: Mock
+) -> None:
+    monkeypatch.setattr("dpw_vmi_adapter.security.time.time", lambda: SIGNED_AT)
+    body = BODY.replace(b'"program_id":"test-program",', b"")
+    missing = client.post(
+        WEBHOOK_URL,
+        data=body,
+        content_type="application/json",
+        headers=signed_headers(body=body),
+    )
+    unknown_body = BODY.replace(b'"program_id":"test-program"', b'"program_id":"unknown"')
+    unknown = client.post(
+        WEBHOOK_URL,
+        data=unknown_body,
+        content_type="application/json",
+        headers=signed_headers(body=unknown_body),
+    )
+    monkeypatch.setattr("dpw_vmi_adapter.api.record_report_program", Mock(return_value=False))
+    unowned = client.post(
+        WEBHOOK_URL,
+        data=BODY,
+        content_type="application/json",
+        headers=signed_headers(),
+    )
+
+    assert missing.status_code == 400
+    assert unknown.status_code == 422
+    assert unowned.status_code == 422
+    forward_webhook_mock.assert_not_called()
+
+
+@pytest.mark.usefixtures("dpw_vmi_adapter")
+def test_completion_waits_for_report_routing(
+    client: Client, monkeypatch: pytest.MonkeyPatch, forward_webhook_mock: Mock
+) -> None:
+    monkeypatch.setattr(
+        "dpw_vmi_adapter.api.program_for_confirmation_code", Mock(return_value=None)
+    )
+    body = transmission_complete_body()
+    monkeypatch.setattr("dpw_vmi_adapter.security.time.time", lambda: SIGNED_AT)
+
+    response = client.post(
+        WEBHOOK_URL,
+        data=body,
+        content_type="application/json",
+        headers=signed_headers(body=body),
+    )
+
+    assert response.status_code == 503
+    forward_webhook_mock.assert_not_called()
+
+
+@pytest.mark.usefixtures("dpw_vmi_adapter")
+def test_completion_routes_by_confirmation_code(
+    client: Client, monkeypatch: pytest.MonkeyPatch, forward_webhook_mock: Mock
+) -> None:
+    configuration = apps.get_app_config("dpw_vmi_adapter")
+    assert isinstance(configuration, DpwVmiAdapterConfig)
+    other_program = replace(
+        configuration.programs_by_id["test-program"], program_id="other-program"
+    )
+    monkeypatch.setitem(configuration.programs_by_id, "other-program", other_program)
+    monkeypatch.setattr(
+        "dpw_vmi_adapter.api.program_for_confirmation_code",
+        Mock(return_value="other-program"),
+    )
+    body = transmission_complete_body()
+    monkeypatch.setattr("dpw_vmi_adapter.security.time.time", lambda: SIGNED_AT)
+
+    response = client.post(
+        WEBHOOK_URL, data=body, content_type="application/json", headers=signed_headers(body=body)
+    )
+
+    assert response.status_code == 200
+    assert forward_webhook_mock.call_args.kwargs["program"] is other_program
 
 
 @pytest.mark.usefixtures("dpw_vmi_adapter")
@@ -370,7 +637,12 @@ def test_direct_transmission_complete_returns_program_response(
             transmission_complete_body(),
             "TransmissionComplete",
         ),
-        (b'{"report_metadata":{"confirmation_code":"report-123"}}', "ReportSubmission"),
+        (
+            b'{"report_metadata":{"confirmation_code":"report-123"},'
+            b'"client_information":{"program_id":"test-program",'
+            b'"verification_id":"8c3d1e90-5a27-4b6f-9e14-2f7b0c9a5d31"}}',
+            "ReportSubmission",
+        ),
     ],
 )
 def test_webhook_forwards_other_supported_event_shapes(
@@ -574,8 +846,10 @@ def test_managed_s3_delivery_rejects_key_outside_program_prefix(
     monkeypatch.setattr("dpw_vmi_adapter.security.time.time", lambda: SIGNED_AT)
     configuration = apps.get_app_config("dpw_vmi_adapter")
     assert isinstance(configuration, DpwVmiAdapterConfig)
-    original_program = configuration.program
-    configuration.program = replace(original_program, s3_destination_prefix="incoming/")
+    original_program = configuration.programs_by_id["test-program"]
+    configuration.programs_by_id["test-program"] = replace(
+        original_program, s3_destination_prefix="incoming/"
+    )
     accept_mock = Mock()
     monkeypatch.setattr("dpw_vmi_adapter.api.accept_document_delivery", accept_mock)
     try:
@@ -586,7 +860,7 @@ def test_managed_s3_delivery_rejects_key_outside_program_prefix(
             headers=signed_headers(body=body),
         )
     finally:
-        configuration.program = original_program
+        configuration.programs_by_id["test-program"] = original_program
 
     assert response.status_code == 400
     assert response.json()["errors"] == [
@@ -760,7 +1034,12 @@ def test_webhook_rejects_json_that_exceeds_parser_depth(
         ),
         (b"[]", "report-123", "body", "Must be a JSON object."),
         (b"{}", "report-123", "report_metadata", "Must be a JSON object."),
-        (b'{"report_metadata":[]}', "report-123", "report_metadata", "Must be a JSON object."),
+        (
+            b'{"report_metadata":[]}',
+            "report-123",
+            "report_metadata",
+            "Must be a JSON object.",
+        ),
         (
             b'{"report_metadata":{}}',
             "report-123",
@@ -836,10 +1115,26 @@ def test_invalid_body_returns_field_error(
 @pytest.mark.parametrize(
     ("headers", "detail", "reason"),
     [
-        ({"X-VMI-Signature": "a" * 128}, "Missing X-VMI-Timestamp", "missing_timestamp"),
-        (signed_headers(timestamp="not-seconds"), "must be Unix seconds", "invalid_timestamp"),
-        (signed_headers(timestamp="9" * 21), "must be Unix seconds", "invalid_timestamp"),
-        ({"X-VMI-Timestamp": str(SIGNED_AT)}, "Missing X-VMI-Signature", "missing_signature"),
+        (
+            {"X-VMI-Signature": "a" * 128},
+            "Missing X-VMI-Timestamp",
+            "missing_timestamp",
+        ),
+        (
+            signed_headers(timestamp="not-seconds"),
+            "must be Unix seconds",
+            "invalid_timestamp",
+        ),
+        (
+            signed_headers(timestamp="9" * 21),
+            "must be Unix seconds",
+            "invalid_timestamp",
+        ),
+        (
+            {"X-VMI-Timestamp": str(SIGNED_AT)},
+            "Missing X-VMI-Signature",
+            "missing_signature",
+        ),
         (
             signed_headers(confirmation_code=None),
             "Missing X-VMI-Confirmation-Code",
@@ -852,8 +1147,16 @@ def test_invalid_body_returns_field_error(
         ),
         (signed_headers(body=b"different"), "does not match", "signature_mismatch"),
         (signed_headers(key="wrong-key"), "does not match", "signature_mismatch"),
-        (signed_headers(timestamp=str(SIGNED_AT + 6)), "in the future", "future_timestamp"),
-        (signed_headers(timestamp=str(SIGNED_AT - 301)), "too old", "expired_timestamp"),
+        (
+            signed_headers(timestamp=str(SIGNED_AT + 6)),
+            "in the future",
+            "future_timestamp",
+        ),
+        (
+            signed_headers(timestamp=str(SIGNED_AT - 301)),
+            "too old",
+            "expired_timestamp",
+        ),
     ],
 )
 def test_webhook_rejects_invalid_headers(
@@ -924,7 +1227,10 @@ def test_webhook_timestamp_window_is_configurable(
         override_settings(INSTALLED_APPS=settings.INSTALLED_APPS),
     ):
         response = client.post(
-            WEBHOOK_URL, data=BODY, content_type="application/json", headers=signed_headers()
+            WEBHOOK_URL,
+            data=BODY,
+            content_type="application/json",
+            headers=signed_headers(),
         )
 
     assert response.status_code == 200

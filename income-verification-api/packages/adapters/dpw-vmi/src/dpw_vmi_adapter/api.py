@@ -5,13 +5,15 @@ import logging
 from collections.abc import Mapping
 from enum import StrEnum
 from typing import cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.apps import apps
 from django.conf import settings
 from django.db import Error as DjangoDatabaseError
 from django.http import HttpRequest, HttpResponse
 from ivaas_core.api import (
+    CORRELATION_ID_HEADER_NAME,
+    CorrelationId,
     Error,
     LogField,
     get_api_authentication,
@@ -20,16 +22,29 @@ from ivaas_core.api import (
     register_exception_handlers,
     set_webhook_request_id,
 )
-from ninja import Body, NinjaAPI, Schema
+from ninja import Body, Field, NinjaAPI, Schema
 from ninja.errors import HttpError
 
 from dpw_vmi_adapter.apps import DpwVmiAdapterConfig
 from dpw_vmi_adapter.forwarding import forward_webhook
 from dpw_vmi_adapter.invitations import InvitationError
 from dpw_vmi_adapter.invitations import create_invitation as send_invitation
+from dpw_vmi_adapter.programs import DpwVmiProgram
 from dpw_vmi_adapter.security import DpwVmiAuthenticationError, DpwVmiSignature
-from dpw_vmi_adapter.services import DeliveryAcceptance, accept_document_delivery
-from dpw_vmi_adapter.transport import reject_non_json_constant
+from dpw_vmi_adapter.services import (
+    DeliveryAcceptance,
+    accept_document_delivery,
+    program_for_confirmation_code,
+    record_invitation,
+    record_report_program,
+)
+from dpw_vmi_adapter.transport import (
+    CLIENT_INFORMATION_PROGRAM_ID_FIELD,
+    CLIENT_INFORMATION_VERIFICATION_ID_FIELD,
+    VMI_CONFIRMATION_CODE_HEADER,
+    VMI_TIMESTAMP_HEADER,
+    reject_non_json_constant,
+)
 
 logger = logging.getLogger(__name__)
 api_authentication = get_api_authentication()
@@ -39,17 +54,20 @@ config = cast(Mapping[str, str], settings.ADAPTERS["dpw_vmi_adapter"]["config"])
 
 
 class InvitationResponse(Schema):
-    """DPW's invitation link response, passed through without modification."""
+    """DPW's invitation link response with IVaaS's tracking identifier."""
 
     url: str
     expiration_date: str
     language: str
+    verification_id: UUID = Field(description="IVaaS identifier for this invitation link.")
 
 
 class InvitationRequest(Schema):
-    """Require DPW's custom attributes while leaving their contents unchanged."""
+    """Accept attributes configured for the authenticated program."""
 
-    custom_attributes: dict[str, object]
+    custom_attributes: dict[str, str | None] = Field(
+        description="Program attributes configured as required or optional for this program."
+    )
 
 
 class DpwVmiEventType(StrEnum):
@@ -125,19 +143,21 @@ def _validate_webhook_body(
 
     if not isinstance(confirmation_code, str) or not confirmation_code:
         return _validation_error(request, field, "Must be a non-empty string.")
-    if confirmation_code != request.headers.get("X-VMI-Confirmation-Code"):
+    if confirmation_code != request.headers.get(VMI_CONFIRMATION_CODE_HEADER):
         return _validation_error(request, field, "Must match X-VMI-Confirmation-Code.")
     return None
 
 
-def _forward_to_program(request: HttpRequest, *, webhook_request_id: str) -> HttpResponse:
+def _forward_to_program(
+    request: HttpRequest, *, program: DpwVmiProgram, webhook_request_id: str
+) -> HttpResponse:
     configuration = cast(DpwVmiAdapterConfig, apps.get_app_config("dpw_vmi_adapter"))
     program_response = forward_webhook(
         request.body,
-        program=configuration.program,
+        program=program,
         timeout_seconds=configuration.program_timeout_seconds,
-        vmi_timestamp=request.headers["X-VMI-Timestamp"],
-        confirmation_code=request.headers.get("X-VMI-Confirmation-Code"),
+        vmi_timestamp=request.headers[VMI_TIMESTAMP_HEADER],
+        confirmation_code=request.headers.get(VMI_CONFIRMATION_CODE_HEADER),
         webhook_request_id=webhook_request_id,
     )
     response = HttpResponse(program_response.body, status=program_response.status_code)
@@ -146,6 +166,65 @@ def _forward_to_program(request: HttpRequest, *, webhook_request_id: str) -> Htt
     else:
         response.headers["Content-Type"] = program_response.content_type
     return response
+
+
+def _routing_error(request: HttpRequest, *, field: str, status: int) -> HttpResponse:
+    logger.warning(
+        "DPW VMI webhook could not be routed.",
+        extra={
+            LogField.EVENT_NAME.value: "dpw_vmi.webhook.routing_failed",
+            LogField.HTTP_RESPONSE_STATUS_CODE.value: status,
+        },
+    )
+    return api.create_response(
+        request,
+        {
+            "error_code": "ROUTING_ERROR",
+            "message": "Webhook could not be routed.",
+            "errors": [{"field": field, "reason": "Unknown or conflicting routing identifier."}],
+        },
+        status=status,
+    )
+
+
+def _report_program(
+    request: HttpRequest, body: dict[str, object], configuration: DpwVmiAdapterConfig
+) -> DpwVmiProgram | HttpResponse:
+    client_information = body.get("client_information")
+    if not isinstance(client_information, dict):
+        return _validation_error(request, "client_information", "Must be a JSON object.")
+    program_id = client_information.get("program_id")
+    verification_id = client_information.get("verification_id")
+    if not isinstance(program_id, str) or not program_id:
+        return _validation_error(
+            request, CLIENT_INFORMATION_PROGRAM_ID_FIELD, "Must be a non-empty string."
+        )
+    if not isinstance(verification_id, str):
+        return _validation_error(
+            request, CLIENT_INFORMATION_VERIFICATION_ID_FIELD, "Must be a UUID."
+        )
+    try:
+        invitation_id = UUID(verification_id)
+    except ValueError:
+        return _validation_error(
+            request, CLIENT_INFORMATION_VERIFICATION_ID_FIELD, "Must be a UUID."
+        )
+    program = configuration.programs_by_id.get(program_id)
+    if program is None:
+        return _routing_error(request, field=CLIENT_INFORMATION_PROGRAM_ID_FIELD, status=422)
+    metadata = cast(dict[str, object], body["report_metadata"])
+    try:
+        accepted = record_report_program(
+            confirmation_code=cast(str, metadata["confirmation_code"]),
+            verification_id=invitation_id,
+            program_id=program_id,
+        )
+    except DjangoDatabaseError:
+        logger.exception("Failed to store DPW VMI report routing.")
+        return _empty_response(status=503)
+    if not accepted:
+        return _routing_error(request, field=CLIENT_INFORMATION_VERIFICATION_ID_FIELD, status=422)
+    return program
 
 
 def _managed_object_key(
@@ -220,6 +299,7 @@ def _handle_managed_transmission_complete(
     body: dict[str, object],
     *,
     configuration: DpwVmiAdapterConfig,
+    program: DpwVmiProgram,
 ) -> HttpResponse:
     transmission_method = body.get("transmission_method")
     if not isinstance(transmission_method, str) or not transmission_method:
@@ -234,16 +314,16 @@ def _handle_managed_transmission_complete(
     )
     if isinstance(object_key, HttpResponse):
         return object_key
-    if not object_key.startswith(configuration.program.s3_destination_prefix):
+    if not object_key.startswith(program.s3_destination_prefix):
         return _validation_error(request, "uri", "Must be under the program destination prefix.")
 
     try:
         delivery, acceptance = accept_document_delivery(
-            program_id=configuration.program.program_id,
+            program_id=program.program_id,
             confirmation_code=cast(str, body["confirmation_code"]),
             source_object_key=object_key,
             raw_body=request.body,
-            vmi_timestamp=request.headers["X-VMI-Timestamp"],
+            vmi_timestamp=request.headers[VMI_TIMESTAMP_HEADER],
         )
     except DjangoDatabaseError:
         logger.exception(
@@ -283,9 +363,19 @@ def _handle_transmission_complete(
     webhook_request_id: str,
 ) -> HttpResponse:
     configuration = cast(DpwVmiAdapterConfig, apps.get_app_config("dpw_vmi_adapter"))
-    if not configuration.program.managed_vmi_file_delivery_enabled:
-        return _forward_to_program(request, webhook_request_id=webhook_request_id)
-    return _handle_managed_transmission_complete(request, body, configuration=configuration)
+    try:
+        program_id = program_for_confirmation_code(cast(str, body["confirmation_code"]))
+    except DjangoDatabaseError:
+        logger.exception("Failed to read DPW VMI report routing.")
+        return _empty_response(status=503)
+    program = configuration.programs_by_id.get(program_id) if program_id is not None else None
+    if program is None:
+        return _routing_error(request, field="confirmation_code", status=503)
+    if not program.managed_vmi_file_delivery_enabled:
+        return _forward_to_program(request, program=program, webhook_request_id=webhook_request_id)
+    return _handle_managed_transmission_complete(
+        request, body, configuration=configuration, program=program
+    )
 
 
 def _handle_webhook(request: HttpRequest, *, webhook_request_id: str) -> HttpResponse:
@@ -323,7 +413,13 @@ def _handle_webhook(request: HttpRequest, *, webhook_request_id: str) -> HttpRes
     )
     match event_type:
         case DpwVmiEventType.REPORT_SUBMISSION:
-            return _forward_to_program(request, webhook_request_id=webhook_request_id)
+            configuration = cast(DpwVmiAdapterConfig, apps.get_app_config("dpw_vmi_adapter"))
+            program = _report_program(request, body, configuration)
+            if isinstance(program, HttpResponse):
+                return program
+            return _forward_to_program(
+                request, program=program, webhook_request_id=webhook_request_id
+            )
         case DpwVmiEventType.TRANSMISSION_COMPLETE:
             return _handle_transmission_complete(
                 request,
@@ -352,24 +448,65 @@ def receive_income_report(request: HttpRequest) -> HttpResponse:
         **dict.fromkeys((400, 401, 403, 500, 502, 503), Error),
     },
     summary="Create a DPW VMI invitation.",
-    openapi_extra={"security": get_oauth2_openapi_security_requirement()},
+    openapi_extra={
+        "security": get_oauth2_openapi_security_requirement(),
+        "responses": {
+            201: {
+                "headers": {
+                    CORRELATION_ID_HEADER_NAME: {
+                        "description": "Echo of the valid request Correlation-Id header.",
+                        "schema": {"type": "string"},
+                    }
+                }
+            }
+        },
+    },
 )
-def create_invitation(request: HttpRequest, payload: Body[InvitationRequest]) -> HttpResponse:
-    """Forward an authenticated program request to DPW and return its created link."""
+def create_invitation(
+    request: HttpRequest,
+    payload: Body[InvitationRequest],
+    correlation_id: CorrelationId,
+) -> HttpResponse:
+    """Add trusted invitation identifiers and return DPW's created link."""
+
+    # Look up the configuration by the authenticated program and validate that invitations
+    # are enabled.
     configuration = cast(DpwVmiAdapterConfig, apps.get_app_config("dpw_vmi_adapter"))
     program_id = get_authenticated_program(request).program_id
-    # TODO: When multi-program routing replaces configuration.program, use program_id
-    # to select and authorize that program's invitation configuration.
-    if (
-        program_id != configuration.program.program_id
-        or not configuration.program.invitations_enabled
-    ):
+    program = configuration.programs_by_id.get(program_id)
+    if program is None or not program.invitations_enabled:
         raise HttpError(403, "Program is not enabled for DPW VMI invitations.")
+
+    # Validate caller attributes against this program's allowlist and required fields.
+    supplied = payload.custom_attributes
+    rules = program.invitation_custom_attributes
+    if supplied.keys() - rules.keys() or any(
+        is_required and not supplied.get(name) for name, is_required in rules.items()
+    ):
+        raise HttpError(400, "Invalid invitation custom attributes.")
+
+    # Extend the caller's attributes with the IVaaS-owned identifiers to route later reports.
+    verification_id = uuid4()
+    invitation_body = json.loads(request.body)
+    invitation_body["custom_attributes"] = {
+        **{name: value for name, value in supplied.items() if value is not None},
+        "program_id": program_id,
+        "correlation_id": correlation_id,
+        "verification_id": str(verification_id),
+    }
+
+    # Store the identifiers in IVaaS and forward the request to DPW, returning their response with
+    # our tracking ID.
+    try:
+        record_invitation(verification_id=verification_id, program_id=program_id)
+    except DjangoDatabaseError:
+        logger.exception("Failed to store DPW VMI invitation routing.")
+        raise HttpError(503, "Invitation request failed.") from None
     try:
         response_body = send_invitation(
-            request.body,
-            base_url=configuration.program.invitation_base_url,
-            api_key=configuration.program.invitation_api_key,
+            json.dumps(invitation_body).encode(),
+            base_url=program.invitation_base_url,
+            api_key=program.invitation_api_key,
             timeout_seconds=configuration.invitation_timeout_seconds,
         )
     except InvitationError as error:
@@ -394,4 +531,11 @@ def create_invitation(request: HttpRequest, payload: Body[InvitationRequest]) ->
             LogField.HTTP_RESPONSE_STATUS_CODE.value: 201,
         },
     )
-    return HttpResponse(response_body, status=201, content_type="application/json")
+    # Return DPW's link fields with the IVaaS ID used to match later reports.
+    response = HttpResponse(
+        json.dumps({**json.loads(response_body), "verification_id": str(verification_id)}),
+        status=201,
+        content_type="application/json",
+    )
+    response[CORRELATION_ID_HEADER_NAME] = correlation_id
+    return response
