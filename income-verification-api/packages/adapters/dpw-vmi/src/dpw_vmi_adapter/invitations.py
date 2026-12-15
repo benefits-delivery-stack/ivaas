@@ -60,6 +60,8 @@ def create_invitation(body: bytes, *, base_url: str, api_key: str, timeout_secon
             raise InvitationError(response.status, "upstream_rejection")
         try:
             response_body: bytes = response.read(_MAX_RESPONSE_BYTES + 1)
+        except TimeoutError:
+            raise InvitationError(503, "network_failure") from None
         except HTTPException, OSError:
             raise InvitationError(502, "response_read_failed") from None
 

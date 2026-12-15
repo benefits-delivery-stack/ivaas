@@ -16,6 +16,7 @@ from ivaas_core.api import (
     LogField,
     get_api_authentication,
     get_authenticated_program,
+    get_oauth2_openapi_security_requirement,
     register_exception_handlers,
     set_webhook_request_id,
 )
@@ -32,7 +33,7 @@ from dpw_vmi_adapter.transport import reject_non_json_constant
 
 logger = logging.getLogger(__name__)
 api_authentication = get_api_authentication()
-api = NinjaAPI(urls_namespace="dpw_vmi", docs_url=None, openapi_url=None)
+api = NinjaAPI(urls_namespace="dpw_vmi", docs_url=None, openapi_url="/dpw-vmi/v1/openapi.json")
 register_exception_handlers(api)
 config = cast(Mapping[str, str], settings.ADAPTERS["dpw_vmi_adapter"]["config"])
 
@@ -331,7 +332,7 @@ def _handle_webhook(request: HttpRequest, *, webhook_request_id: str) -> HttpRes
             )
 
 
-@api.post(config["webhook_path"], auth=DpwVmiSignature())
+@api.post(config["webhook_path"], auth=DpwVmiSignature(), include_in_schema=False)
 def receive_income_report(request: HttpRequest) -> HttpResponse:
     """Forward a direct webhook response or durably accept managed file delivery."""
     webhook_request_id = str(uuid4())
@@ -351,6 +352,7 @@ def receive_income_report(request: HttpRequest) -> HttpResponse:
         **dict.fromkeys((400, 401, 403, 500, 502, 503), Error),
     },
     summary="Create a DPW VMI invitation.",
+    openapi_extra={"security": get_oauth2_openapi_security_requirement()},
 )
 def create_invitation(request: HttpRequest, payload: Body[InvitationRequest]) -> HttpResponse:
     """Forward an authenticated program request to DPW and return its created link."""

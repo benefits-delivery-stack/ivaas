@@ -23,6 +23,7 @@ from ivaas_core.api.authentication import ConfiguredProgramResolver
 
 from income_verification.log_redaction import JsonLogFormatter
 from tests.income_verification.security.authentication_test_support import (
+    REQUIRED_SCOPE,
     TEST_ACCESS_TOKEN,
     TEST_CLIENT_ID,
 )
@@ -129,6 +130,17 @@ def dpw_vmi_adapter() -> Iterator[None]:
     reload(adapter_urls)
     reload(test_urls)
     clear_url_caches()
+
+
+@pytest.mark.usefixtures("dpw_vmi_adapter", "configured_api_authentication")
+def test_dpw_vmi_openapi_schema_is_available(client: Client) -> None:
+    response = client.get("/api/dpw-vmi/v1/openapi.json")
+
+    assert response.status_code == 200
+    paths = response.json()["paths"]
+    invitation = paths["/api/dpw-vmi/v1/invitations"]["post"]
+    assert invitation["security"] == [{"ProgramOAuth2ClientCredentials": [REQUIRED_SCOPE]}]
+    assert WEBHOOK_URL not in paths
 
 
 @pytest.mark.usefixtures("dpw_vmi_adapter", "configured_api_authentication")

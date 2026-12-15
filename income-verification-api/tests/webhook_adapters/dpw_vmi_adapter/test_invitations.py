@@ -1,17 +1,47 @@
 """Check DPW invitation transport without making external requests."""
 
 from email.message import Message
+from io import BytesIO
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
+from urllib.request import HTTPSHandler, Request
+from urllib.response import addinfourl
 
 import pytest
 from dpw_vmi_adapter import invitations
 from dpw_vmi_adapter.invitations import InvitationError, create_invitation
-from dpw_vmi_adapter.transport import NoRedirect
 
 
-def test_invitation_opener_refuses_redirects() -> None:
-    assert any(isinstance(handler, NoRedirect) for handler in vars(invitations._opener)["handlers"])
+class RedirectingHttpsHandler:
+    """Return a redirect, then a success if the opener follows it."""
+
+    def __init__(self) -> None:
+        self.requests: list[str] = []
+
+    def https_open(self, request: Request) -> addinfourl:
+        self.requests.append(request.full_url)
+        headers = Message()
+        if len(self.requests) == 1:
+            headers["Location"] = "https://another.example/invitations"
+            status = 302
+        else:
+            status = 201
+        body = BytesIO(b"")
+        body.msg = "Found" if status == 302 else "Created"  # type: ignore[attr-defined]
+        return addinfourl(body, headers, request.full_url, code=status)
+
+
+def test_invitation_opener_refuses_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
+    handler = RedirectingHttpsHandler()
+    monkeypatch.setattr(
+        HTTPSHandler, "https_open", lambda _self, request: handler.https_open(request)
+    )
+
+    with pytest.raises(InvitationError) as raised:
+        create_invitation(b"{}", base_url="https://dpw.example", api_key="key", timeout_seconds=7)
+
+    assert raised.value.status_code == 302
+    assert handler.requests == ["https://dpw.example/api/v1/invitations"]
 
 
 def test_sends_bearer_key_and_returns_dpw_json_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -73,6 +103,37 @@ def test_network_failure_has_safe_category(
     assert "private URL and key" not in str(raised.value)
     assert "TimeoutError" in caplog.text
     assert "private URL and key" not in caplog.text
+
+
+def test_response_read_timeout_is_network_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    response = MagicMock(status=201)
+    response.read.side_effect = TimeoutError("private URL and key")
+    opener = MagicMock()
+    opener.open.return_value = response
+    monkeypatch.setattr("dpw_vmi_adapter.invitations._opener", opener)
+
+    with pytest.raises(InvitationError) as raised:
+        create_invitation(b"{}", base_url="https://dpw.example", api_key="key", timeout_seconds=7)
+
+    assert raised.value.status_code == 503
+    assert raised.value.category == "network_failure"
+    assert "private URL and key" not in str(raised.value)
+
+
+def test_success_response_above_size_limit_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    too_many_bytes = invitations._MAX_RESPONSE_BYTES + 1
+    response = MagicMock(status=201)
+    response.read.return_value = b" " * too_many_bytes
+    opener = MagicMock()
+    opener.open.return_value = response
+    monkeypatch.setattr("dpw_vmi_adapter.invitations._opener", opener)
+
+    with pytest.raises(InvitationError) as raised:
+        create_invitation(b"{}", base_url="https://dpw.example", api_key="key", timeout_seconds=7)
+
+    response.read.assert_called_once_with(too_many_bytes)
+    assert raised.value.status_code == 502
+    assert raised.value.category == "response_too_large"
 
 
 def test_incomplete_success_response_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
