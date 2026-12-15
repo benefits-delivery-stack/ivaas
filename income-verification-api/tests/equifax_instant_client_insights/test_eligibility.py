@@ -1,0 +1,448 @@
+"""Exercise the Equifax adapter through its program-facing endpoint."""
+
+import logging
+from collections.abc import Iterator
+from typing import TYPE_CHECKING
+from unittest.mock import Mock
+
+import pytest
+from django.conf import settings
+from django.test import Client, override_settings
+from equifax_instant_client_insights_adapter import client as equifax_client
+from equifax_instant_client_insights_adapter import oauth
+from equifax_instant_client_insights_adapter.client import EquifaxClient
+from ivaas_core.api import ErrorCode, get_api_authentication
+from ivaas_core.api.authentication import (
+    AuthenticationFailure,
+    AuthFailureReason,
+    ConfiguredProgramResolver,
+    ProgramAuthenticator,
+    VerifiedClient,
+)
+
+from income_verification.log_redaction import JsonLogFormatter
+from tests.income_verification.security.authentication_test_support import REQUIRED_SCOPE
+
+if TYPE_CHECKING:
+    from django.test.client import _MonkeyPatchedWSGIResponse
+
+_APP = "equifax_instant_client_insights_adapter"
+_PREFIX = "/api/equifax-instant-client-insights/v1"
+_CORRELATION_ID = "8c3d1e90-5a27-4b6f-9e14-2f7b0c9a5d31:equifax-test"
+_HEADERS = {"Authorization": "Bearer authorized-client", "Correlation-Id": _CORRELATION_ID}
+_SSN = {"socialSecurityNumber": "000001234"}
+_ADDRESS = {
+    "streetAddress": "1 Example Street",
+    "city": "Denver",
+    "state": "CO",
+    "zip": "80202",
+}
+_NAME_ADDRESS: dict[str, object] = {
+    "name": {"firstName": "Example", "lastName": "Applicant"},
+    "addresses": [_ADDRESS],
+}
+_BIRTH_DATE: dict[str, str] = {"date": "15", "month": "06", "year": "1980"}
+_EMPLOYER_RECORD = {
+    "employer": {"name1": "Example Employer"},
+    "historicalPayPeriodSummary": [{"datePaid": "2026-11-15", "grossEarnings": "200.00"}],
+}
+_SUCCESS = {
+    "transactionId": "test-transaction",
+    "socialServiceTransactionResponse": {"socialServiceResponses": [_EMPLOYER_RECORD]},
+}
+
+
+class _TokenVerifier:
+    def verify(self, token: str) -> VerifiedClient:
+        scopes = {
+            "authorized-client": frozenset({REQUIRED_SCOPE}),
+            "other-client": frozenset({REQUIRED_SCOPE}),
+            "unmapped-client": frozenset({REQUIRED_SCOPE}),
+            "wrong-scope": frozenset({"openid"}),
+        }.get(token)
+        if scopes is None:
+            raise AuthenticationFailure(AuthFailureReason.INVALID_TOKEN)
+        return VerifiedClient(client_id=token, scopes=scopes)
+
+
+@pytest.fixture
+def equifax_api(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    installed_apps = [app for app in settings.INSTALLED_APPS if app not in settings.ADAPTERS]
+    monkeypatch.setattr(
+        get_api_authentication(),
+        "authenticator",
+        ProgramAuthenticator(
+            token_verifier=_TokenVerifier(),
+            required_scope=REQUIRED_SCOPE,
+            program_resolver=ConfiguredProgramResolver(
+                {"authorized-client": "first-program", "other-client": "second-program"}
+            ),
+        ),
+    )
+    with (
+        override_settings(
+            ROOT_URLCONF="tests.equifax_instant_client_insights.urls",
+            ADAPTERS={
+                _APP: {
+                    "enabled": True,
+                    "config": {
+                        "environment": "sandbox",
+                        "client_id": "test-client-id",
+                        "client_secret": "test-client-credential",
+                        "organization_id": "example-organization",
+                        "programs": ["SNAP"],
+                        "token_timeout_seconds": 1.0,
+                        "lookup_timeout_seconds": 2.0,
+                    },
+                    "retry_policy": {
+                        "max_attempts": 3,
+                        "backoff": {"strategy": "fixed", "seconds": 0.0},
+                    },
+                    "circuit_breaker": {"failure_threshold": 5, "reset_timeout_seconds": 30},
+                }
+            },
+        ),
+        override_settings(INSTALLED_APPS=[*installed_apps, _APP]),
+    ):
+        yield
+
+
+@pytest.fixture
+def lookup(equifax_api: None, monkeypatch: pytest.MonkeyPatch) -> Mock:
+    stub = Mock(return_value=(200, _SUCCESS))
+    monkeypatch.setattr(EquifaxClient, "lookup", stub)
+    return stub
+
+
+def _post(
+    client: Client,
+    payload: dict[str, object] | None = None,
+    *,
+    headers: dict[str, str] = _HEADERS,
+) -> _MonkeyPatchedWSGIResponse:
+    if payload is None:
+        payload = {"identity": _SSN, "productCodes": ["SSV06"]}
+    return client.post(
+        f"{_PREFIX}/eligibility", data=payload, content_type="application/json", headers=headers
+    )
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        _SSN,
+        _NAME_ADDRESS,
+        {**_NAME_ADDRESS, "dateOfBirth": _BIRTH_DATE},
+        {**_SSN, **_NAME_ADDRESS, "dateOfBirth": _BIRTH_DATE},
+    ],
+)
+def test_forwards_supported_identity_and_selected_product(
+    client: Client, lookup: Mock, identity: dict[str, object]
+) -> None:
+    response = _post(client, {"identity": identity, "productCodes": ["SSV36"]})
+
+    assert response.status_code == 200
+    assert response.headers["Correlation-Id"] == _CORRELATION_ID
+    result = response.json()
+    assert result["status"] == "OK"
+    assert result["sourceId"] == "equifax-instant-client-insights"
+    assert result["verificationId"]
+    assert result["retrievedAt"]
+    assert result["rawIncome"] == _SUCCESS
+    lookup.assert_called_once_with(
+        {
+            "identity": {**identity, "clientTrackingId": result["verificationId"]},
+            "organizationId": "example-organization",
+            "programs": ["SNAP"],
+            "productCodes": ["SSV36"],
+        }
+    )
+
+
+def test_same_program_can_choose_a_new_window(client: Client, lookup: Mock) -> None:
+    assert _post(client, {"identity": _SSN, "productCodes": ["SSV03"]}).status_code == 200
+    assert _post(client, {"identity": _SSN, "productCodes": ["SSVSA"]}).status_code == 200
+    assert [call.args[0]["productCodes"] for call in lookup.call_args_list] == [
+        ["SSV03"],
+        ["SSVSA"],
+    ]
+
+
+def test_another_mapped_program_can_use_the_adapter(client: Client, lookup: Mock) -> None:
+    headers = {**_HEADERS, "Authorization": "Bearer other-client"}
+    assert _post(client, headers=headers).status_code == 200
+    lookup.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"identity": {"socialSecurityNumber": "1234"}, "productCodes": ["SSV06"]},
+        {"identity": {"name": _NAME_ADDRESS["name"]}, "productCodes": ["SSV06"]},
+        {
+            "identity": {**_NAME_ADDRESS, "dateOfBirth": {**_BIRTH_DATE, "month": "13"}},
+            "productCodes": ["SSV06"],
+        },
+        {
+            "identity": {**_NAME_ADDRESS, "addresses": [{**_ADDRESS, "state": "ZZ"}]},
+            "productCodes": ["SSV06"],
+        },
+        {
+            "identity": {**_NAME_ADDRESS, "name": {"firstName": "123", "lastName": "Applicant"}},
+            "productCodes": ["SSV06"],
+        },
+        {
+            "identity": {**_NAME_ADDRESS, "addresses": [{**_ADDRESS, "streetAddress": "  "}]},
+            "productCodes": ["SSV06"],
+        },
+        {
+            "identity": {
+                **_NAME_ADDRESS,
+                "addresses": [{**_ADDRESS, "type": "Current"}] * 2,
+            },
+            "productCodes": ["SSV06"],
+        },
+        {"identity": _SSN, "productCodes": ["ENROLL"]},
+        {"identity": _SSN, "productCodes": []},
+        {"identity": _SSN, "productCodes": ["SSV03", "SSV06"]},
+        {"identity": _SSN, "productCodes": "SSV03"},
+        {"identity": _SSN, "productCodes": ["SSV06"], "organizationId": "caller-value"},
+        {"identity": _SSN, "productCodes": ["SSV06"], "programs": ["HUD"]},
+    ],
+)
+def test_invalid_request_stops_before_equifax(
+    client: Client, lookup: Mock, payload: dict[str, object]
+) -> None:
+    response = _post(client, payload)
+    assert response.status_code == 400
+    assert response.json()["code"] == ErrorCode.INVALID_REQUEST
+    lookup.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("headers", "status", "code"),
+    [
+        ({"Correlation-Id": _CORRELATION_ID}, 401, ErrorCode.AUTHENTICATION_REQUIRED),
+        ({**_HEADERS, "Authorization": "Bearer unmapped-client"}, 403, ErrorCode.FORBIDDEN),
+        ({**_HEADERS, "Authorization": "Bearer wrong-scope"}, 403, ErrorCode.FORBIDDEN),
+        ({"Authorization": _HEADERS["Authorization"]}, 400, ErrorCode.MISSING_CORRELATION_ID),
+    ],
+)
+def test_auth_and_correlation_stop_before_equifax(
+    client: Client, lookup: Mock, headers: dict[str, str], status: int, code: ErrorCode
+) -> None:
+    response = _post(client, headers=headers)
+    assert response.status_code == status
+    assert response.json()["code"] == code
+    lookup.assert_not_called()
+
+
+def test_response_selects_only_income_employment_and_notice_fields(
+    client: Client, lookup: Mock
+) -> None:
+    income = {
+        "employee": {"positionTitle": "Example position"},
+        **_EMPLOYER_RECORD,
+        "fcra": {
+            "disputes": [
+                {
+                    "fcraDisclaimer": "Disputed employment data.",
+                    "disputeFields": [
+                        {
+                            "fieldName": "grossEarnings",
+                            "fieldKeys": [{"keyName": "paycheckPayDate", "keyValue": "2026-11-15"}],
+                        }
+                    ],
+                }
+            ]
+        },
+    }
+    result_section = {
+        "productDisclaimer": "Example notice.",
+        "socialServiceResponses": [income, _EMPLOYER_RECORD],
+    }
+    discarded = "outside-income-and-employment"
+    lookup.return_value = (
+        200,
+        {
+            "transactionId": "test-transaction",
+            "accountInformation": {"data": discarded},
+            "incarcerationInformation": {"data": discarded},
+            "personInformation": {"data": discarded},
+            "educationVerification": {"data": discarded},
+            "identity": {"socialSecurityNumber": discarded},
+            "socialServiceTransactionResponse": {
+                **result_section,
+                "socialServiceResponses": [
+                    {
+                        **income,
+                        "employee": {"positionTitle": "Example position", "ssn": discarded},
+                        "socialServiceBenefits": {"data": discarded},
+                        "benefitsDateNextOpenEnrollment": discarded,
+                        "workersCompensation": {"data": discarded},
+                        "futureField": discarded,
+                    },
+                    _EMPLOYER_RECORD,
+                ],
+            },
+        },
+    )
+
+    response = _post(client)
+    assert response.status_code == 200
+    assert response.json()["rawIncome"] == {
+        "transactionId": "test-transaction",
+        "socialServiceTransactionResponse": result_section,
+    }
+
+
+@pytest.mark.parametrize(
+    ("status", "response_body"),
+    [
+        (200, {"socialServiceTransactionResponse": {"error": {"statusCode": "3001"}}}),
+        (404, {"efxErrorCode": 3001}),
+    ],
+)
+def test_definitive_no_match_completes_after_one_lookup(
+    client: Client, lookup: Mock, status: int, response_body: dict[str, object]
+) -> None:
+    lookup.return_value = (status, response_body)
+    response = _post(client)
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "NO_DATA"
+    assert result["rawIncome"] is None
+    assert result["retrievedAt"] is None
+    lookup.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("status", "response_body"),
+    [
+        (200, {"socialServiceTransactionResponse": {"socialServiceResponses": []}}),
+        (
+            200,
+            {
+                "socialServiceTransactionResponse": {
+                    "socialServiceResponses": [{"employer": {"name1": None}}]
+                }
+            },
+        ),
+        (200, {"incarcerationInformation": {"data": "not-income"}}),
+        (200, {"socialServiceTransactionResponse": {"error": {"statusCode": "3002"}}}),
+        (200, None),
+        (400, {"efxErrorCode": "400", "description": "raw-vendor-error"}),
+        (404, {"efxErrorCode": "404"}),
+    ],
+)
+def test_unusable_result_is_a_safe_error_without_retry(
+    client: Client, lookup: Mock, status: int, response_body: dict[str, object] | None
+) -> None:
+    lookup.return_value = (status, response_body)
+    response = _post(client)
+    assert response.status_code == 502
+    assert response.json()["code"] == ErrorCode.INVALID_SOURCE_RESPONSE
+    assert b"raw-vendor-error" not in response.content
+    lookup.assert_called_once()
+
+
+@pytest.mark.parametrize("status", [200, 503])
+def test_no_match_code_with_records_is_contradictory(
+    client: Client, lookup: Mock, status: int
+) -> None:
+    lookup.return_value = (
+        status,
+        {
+            "socialServiceTransactionResponse": {
+                "error": {"statusCode": "3001"},
+                "socialServiceResponses": [_EMPLOYER_RECORD],
+            }
+        },
+    )
+    response = _post(client)
+    assert response.status_code == 502
+    assert response.json()["code"] == ErrorCode.INVALID_SOURCE_RESPONSE
+    lookup.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("vendor_status", "body", "status", "code"),
+    [
+        (401, None, 503, ErrorCode.SOURCE_UNAVAILABLE),
+        (429, None, 503, ErrorCode.SOURCE_UNAVAILABLE),
+        (503, None, 503, ErrorCode.SOURCE_UNAVAILABLE),
+        (200, {"efxErrorCode": "1001"}, 503, ErrorCode.SOURCE_UNAVAILABLE),
+        (504, None, 504, ErrorCode.SOURCE_TIMEOUT),
+    ],
+)
+def test_shared_retry_limit(
+    client: Client,
+    lookup: Mock,
+    vendor_status: int,
+    body: dict[str, object] | None,
+    status: int,
+    code: ErrorCode,
+) -> None:
+    lookup.return_value = (vendor_status, body)
+    response = _post(client)
+    assert response.status_code == status
+    assert response.json()["code"] == code
+    assert lookup.call_count == 3
+
+
+def test_open_breaker_skips_the_equifax_call(client: Client, lookup: Mock) -> None:
+    lookup.return_value = (503, None)
+    _post(client)
+    _post(client)
+    assert lookup.call_count == 5
+
+    response = _post(client)
+    assert response.status_code == 503
+    assert response.json()["code"] == ErrorCode.SOURCE_UNAVAILABLE
+    assert lookup.call_count == 5
+
+
+def test_retry_logs_omit_credentials_and_subject_data(
+    client: Client,
+    equifax_api: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    oauth_value = "synthetic-bearer-value"
+    vendor_description = "synthetic-private-vendor-description"
+    exchange = Mock(return_value=(200, {"access_token": oauth_value, "expires_in": 3600}))
+    request = Mock(return_value=(503, {"description": vendor_description}))
+    monkeypatch.setattr(oauth, "send", exchange)
+    monkeypatch.setattr(equifax_client, "send", request)
+    monkeypatch.setattr(logging.getLogger("ivaas_core"), "handlers", [caplog.handler])
+
+    response = _post(client)
+
+    assert response.status_code == 503
+    exchange.assert_called_once()
+    assert request.call_count == 3
+    formatter = JsonLogFormatter()
+    logs = "\n".join(formatter.format(record) for record in caplog.records)
+    assert "attempt 3 of 3 failed" in logs
+    for sensitive in (_SSN["socialSecurityNumber"], oauth_value, vendor_description):
+        assert sensitive not in logs
+        assert sensitive not in response.content.decode()
+
+
+def test_generated_adapter_contract(client: Client, lookup: Mock) -> None:
+    response = client.get(f"{_PREFIX}/openapi.json")
+    assert response.status_code == 200
+    schema = response.json()
+    operation = schema["paths"][f"{_PREFIX}/eligibility"]["post"]
+    assert operation["security"] == [{"ProgramOAuth2ClientCredentials": [REQUIRED_SCOPE]}]
+    assert {"200", "400", "401", "403", "500", "502", "503", "504"} <= operation["responses"].keys()
+    assert "Correlation-Id" in operation["responses"]["200"]["headers"]
+    assert "NO_DATA" in operation["description"]
+    models = schema["components"]["schemas"]
+    request = models["EligibilityRequest"]["properties"]
+    assert request["productCodes"]["minItems"] == request["productCodes"]["maxItems"] == 1
+    assert "dateOfBirth" not in models["NameAndAddressIdentity"]["required"]
+    assert "socialServiceTransactionResponse" in models["EquifaxRawIncome"]["properties"]
+    lookup.assert_not_called()

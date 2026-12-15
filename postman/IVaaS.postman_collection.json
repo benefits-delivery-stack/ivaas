@@ -71,6 +71,72 @@
       "value": "local",
       "type": "string",
       "description": "Application environment expected from Test connection."
+    },
+    {
+      "key": "equifaxSsn",
+      "value": "",
+      "type": "string",
+      "description": "Full SSN supplied by Equifax for the selected test environment."
+    },
+    {
+      "key": "equifaxFirstName",
+      "value": "",
+      "type": "string",
+      "description": "First name of the Equifax test subject."
+    },
+    {
+      "key": "equifaxLastName",
+      "value": "",
+      "type": "string",
+      "description": "Last name of the Equifax test subject."
+    },
+    {
+      "key": "equifaxStreetAddress",
+      "value": "",
+      "type": "string",
+      "description": "Street address of the Equifax test subject."
+    },
+    {
+      "key": "equifaxCity",
+      "value": "",
+      "type": "string",
+      "description": "City of the Equifax test subject."
+    },
+    {
+      "key": "equifaxState",
+      "value": "",
+      "type": "string",
+      "description": "Two-letter state code of the Equifax test subject."
+    },
+    {
+      "key": "equifaxZip",
+      "value": "",
+      "type": "string",
+      "description": "Five or nine ZIP code digits of the Equifax test subject."
+    },
+    {
+      "key": "equifaxBirthDay",
+      "value": "",
+      "type": "string",
+      "description": "Two-digit birth day of the Equifax test subject."
+    },
+    {
+      "key": "equifaxBirthMonth",
+      "value": "",
+      "type": "string",
+      "description": "Two-digit birth month of the Equifax test subject."
+    },
+    {
+      "key": "equifaxBirthYear",
+      "value": "",
+      "type": "string",
+      "description": "Four-digit birth year of the Equifax test subject."
+    },
+    {
+      "key": "equifaxProductCode",
+      "value": "SSV06",
+      "type": "string",
+      "description": "One SSV product code that controls the reporting window."
     }
   ],
   "event": [
@@ -601,6 +667,119 @@
               }
             }
           ]
+        }
+      ]
+    },
+    {
+      "name": "Equifax eligibility",
+      "description": "Enable the Equifax adapter in IVaaS and supply test subject variables in the selected Postman environment. IVaaS handles the separate Equifax credentials.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('returns an IVaaS verification result', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const result = pm.response.json();",
+              "  pm.expect(result.sourceId).to.equal('equifax-instant-client-insights');",
+              "  pm.expect(result.status).to.be.oneOf(['OK', 'NO_DATA']);",
+              "});",
+              "pm.test('echoes the correlation ID', () => {",
+              "  pm.expect(pm.response.headers.get('Correlation-Id')).to.equal(pm.collectionVariables.get('correlationId'));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "Lookup by SSN",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Postman-Use-IVaaS-Token",
+                "value": "true",
+                "type": "text"
+              },
+              {
+                "key": "Correlation-Id",
+                "value": "{{correlationId}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identity\": {\n    \"socialSecurityNumber\": \"{{equifaxSsn}}\"\n  },\n  \"productCodes\": [\n    \"{{equifaxProductCode}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/equifax-instant-client-insights/v1/eligibility",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "equifax-instant-client-insights",
+                "v1",
+                "eligibility"
+              ]
+            },
+            "description": "Use a full SSN from the selected Equifax test environment."
+          }
+        },
+        {
+          "name": "Lookup by name, address and date of birth",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Postman-Use-IVaaS-Token",
+                "value": "true",
+                "type": "text"
+              },
+              {
+                "key": "Correlation-Id",
+                "value": "{{correlationId}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identity\": {\n    \"name\": {\n      \"firstName\": \"{{equifaxFirstName}}\",\n      \"lastName\": \"{{equifaxLastName}}\"\n    },\n    \"addresses\": [\n      {\n        \"type\": \"Current\",\n        \"streetAddress\": \"{{equifaxStreetAddress}}\",\n        \"city\": \"{{equifaxCity}}\",\n        \"state\": \"{{equifaxState}}\",\n        \"zip\": \"{{equifaxZip}}\"\n      }\n    ],\n    \"dateOfBirth\": {\n      \"date\": \"{{equifaxBirthDay}}\",\n      \"month\": \"{{equifaxBirthMonth}}\",\n      \"year\": \"{{equifaxBirthYear}}\"\n    }\n  },\n  \"productCodes\": [\n    \"{{equifaxProductCode}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/equifax-instant-client-insights/v1/eligibility",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "equifax-instant-client-insights",
+                "v1",
+                "eligibility"
+              ]
+            },
+            "description": "Supply the matching fields for an Equifax test subject."
+          }
         }
       ]
     }

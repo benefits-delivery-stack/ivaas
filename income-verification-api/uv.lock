@@ -9,6 +9,7 @@ resolution-markers = [
 [manifest]
 members = [
     "dpw-vmi-adapter",
+    "equifax-instant-client-insights-adapter",
     "example-adapter",
     "example-webhook-adapter",
     "income-verification-api",
@@ -413,6 +414,23 @@ requires-dist = [
 ]
 
 [[package]]
+name = "equifax-instant-client-insights-adapter"
+version = "0.1.0"
+source = { editable = "packages/adapters/equifax-instant-client-insights" }
+dependencies = [
+    { name = "django" },
+    { name = "django-ninja" },
+    { name = "ivaas-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "django" },
+    { name = "django-ninja" },
+    { name = "ivaas-core", editable = "packages/ivaas-core" },
+]
+
+[[package]]
 name = "example-adapter"
 version = "0.1.0"
 source = { editable = "packages/adapters/example" }
@@ -523,11 +541,13 @@ dependencies = [
 [package.dev-dependencies]
 adapters = [
     { name = "dpw-vmi-adapter" },
+    { name = "equifax-instant-client-insights-adapter" },
 ]
 dev = [
     { name = "boto3-stubs", extra = ["s3"] },
     { name = "django-stubs" },
     { name = "dpw-vmi-adapter" },
+    { name = "equifax-instant-client-insights-adapter" },
     { name = "example-adapter" },
     { name = "example-webhook-adapter" },
     { name = "mypy" },
@@ -561,11 +581,15 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-adapters = [{ name = "dpw-vmi-adapter", editable = "packages/adapters/dpw-vmi" }]
+adapters = [
+    { name = "dpw-vmi-adapter", editable = "packages/adapters/dpw-vmi" },
+    { name = "equifax-instant-client-insights-adapter", editable = "packages/adapters/equifax-instant-client-insights" },
+]
 dev = [
     { name = "boto3-stubs", extras = ["s3"], specifier = ">=1.44.7" },
     { name = "django-stubs", specifier = ">=6.0.7" },
     { name = "dpw-vmi-adapter", editable = "packages/adapters/dpw-vmi" },
+    { name = "equifax-instant-client-insights-adapter", editable = "packages/adapters/equifax-instant-client-insights" },
     { name = "example-adapter", editable = "packages/adapters/example" },
     { name = "example-webhook-adapter", editable = "packages/adapters/example-webhook" },
     { name = "mypy", specifier = ">=2.1.0" },

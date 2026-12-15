@@ -21,6 +21,7 @@ members = ["packages/ivaas-core", "packages/adapters/*"]
 
 [tool.uv.sources]
 dpw-vmi-adapter = { workspace = true }
+equifax-instant-client-insights-adapter = { workspace = true }
 ivaas-core = { workspace = true }
 example-adapter = { workspace = true }
 example-webhook-adapter = { workspace = true }
@@ -36,6 +37,7 @@ default-groups = ["dev", "adapters"]
 # Public adapters installed by this deployment. (Empty = generic posture)
 adapters = [
     "dpw-vmi-adapter",
+    "equifax-instant-client-insights-adapter",
 ]
 dev = [
     {include-group = "quality"},
@@ -44,6 +46,7 @@ dev = [
     "django-stubs>=6.0.7",
     # Public adapters developed and tested in this repository.
     "dpw-vmi-adapter",
+    "equifax-instant-client-insights-adapter",
     # Reference adapters, registered by tests only.
     "example-adapter",
     "example-webhook-adapter",
@@ -114,7 +117,12 @@ testpaths = ["tests", "packages"]
 python_files = ["test_*.py"]
 
 [tool.coverage.run]
-source = ["example_adapter", "income_verification", "ivaas_core"]
+source = [
+    "equifax_instant_client_insights_adapter",
+    "example_adapter",
+    "income_verification",
+    "ivaas_core",
+]
 omit = ["*/migrations/*"]
 branch = true
 
