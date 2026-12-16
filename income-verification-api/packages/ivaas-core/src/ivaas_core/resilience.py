@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from math import inf
 from typing import ParamSpec, Self, TypeVar, cast
 
 import pybreaker
@@ -41,11 +42,14 @@ class _ExponentialBackoff:
     max_seconds: float
 
     def __post_init__(self) -> None:
-        if type(self.initial_seconds) not in (int, float) or self.initial_seconds <= 0:
-            raise ValueError("initial_seconds must be a number greater than 0")
-        if type(self.max_seconds) not in (int, float) or self.max_seconds < self.initial_seconds:
+        if type(self.initial_seconds) not in (int, float) or not 0 < self.initial_seconds < inf:
+            raise ValueError("initial_seconds must be a finite number greater than 0")
+        if (
+            type(self.max_seconds) not in (int, float)
+            or not self.initial_seconds <= self.max_seconds < inf
+        ):
             raise ValueError(
-                "max_seconds must be a number greater than or equal to initial_seconds"
+                "max_seconds must be a finite number greater than or equal to initial_seconds"
             )
 
 
@@ -95,8 +99,11 @@ class _CircuitBreakerPolicy:
     def __post_init__(self) -> None:
         if type(self.failure_threshold) is not int or self.failure_threshold < 1:
             raise ValueError("failure_threshold must be an integer greater than or equal to 1")
-        if type(self.reset_timeout_seconds) not in (int, float) or self.reset_timeout_seconds <= 0:
-            raise ValueError("reset_timeout_seconds must be a number greater than 0")
+        if (
+            type(self.reset_timeout_seconds) not in (int, float)
+            or not 0 < self.reset_timeout_seconds < inf
+        ):
+            raise ValueError("reset_timeout_seconds must be a finite number greater than 0")
 
     def build(self) -> pybreaker.CircuitBreaker:
         return pybreaker.CircuitBreaker(
