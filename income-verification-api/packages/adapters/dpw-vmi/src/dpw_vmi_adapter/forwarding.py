@@ -3,14 +3,13 @@
 import logging
 import time
 from dataclasses import dataclass
-from email.message import Message
 from http.client import HTTPException, HTTPResponse
-from typing import IO, override
 from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import Request, build_opener
 
 from dpw_vmi_adapter.programs import DpwVmiProgram
 from dpw_vmi_adapter.signing import sign
+from dpw_vmi_adapter.transport import NoRedirect
 
 logger = logging.getLogger(__name__)
 _MAX_RESPONSE_BYTES = 64 * 1024
@@ -33,23 +32,7 @@ class ProgramResponse:
     error_category: str | None = None
 
 
-class _NoRedirect(HTTPRedirectHandler):
-    """Prevent signed reports from being redirected from their destination."""
-
-    @override
-    def redirect_request(
-        self,
-        request: Request,
-        file_pointer: IO[bytes],
-        status_code: int,
-        message: str,
-        headers: Message,
-        new_url: str,
-    ) -> None:
-        return None
-
-
-_opener = build_opener(_NoRedirect())
+_opener = build_opener(NoRedirect())
 
 
 def forward_webhook(

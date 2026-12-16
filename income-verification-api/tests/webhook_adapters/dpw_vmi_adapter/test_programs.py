@@ -102,6 +102,17 @@ def test_configured_programs_requires_boolean_managed_delivery_flag(value: objec
         configured_programs()
 
 
+@pytest.mark.parametrize("value", [None, 0, 1, "false"])
+def test_configured_programs_requires_boolean_invitations_flag(value: object) -> None:
+    configuration = dict(program_configuration()["dpw_vmi"])
+    configuration["invitations_enabled"] = value
+    with (
+        override_settings(PROGRAMS={PROGRAM_ID: {"dpw_vmi": configuration}}),
+        pytest.raises(ImproperlyConfigured, match="invitations_enabled"),
+    ):
+        configured_programs()
+
+
 @pytest.mark.parametrize(
     "name", ["s3_destination_bucket", "s3_destination_region", "s3_destination_prefix"]
 )
@@ -134,10 +145,24 @@ def test_configured_programs_rejects_other_invalid_urls_in_debug_mode(
 
 def test_configured_programs_returns_all_enrolled_programs() -> None:
     programs = {
-        PROGRAM_ID: program_configuration(),
-        "second-program": program_configuration(
-            "https://second.example/webhook", "second-webhook-signing-key"
-        ),
+        PROGRAM_ID: {
+            "dpw_vmi": {
+                **program_configuration()["dpw_vmi"],
+                "invitations_enabled": True,
+                "invitation_base_url": "https://first-dpw.example",
+                "invitation_api_key": "first-dpw-key",
+            }
+        },
+        "second-program": {
+            "dpw_vmi": {
+                **program_configuration(
+                    "https://second.example/webhook", "second-webhook-signing-key"
+                )["dpw_vmi"],
+                "invitations_enabled": True,
+                "invitation_base_url": "https://second-dpw.example",
+                "invitation_api_key": "second-dpw-key",
+            }
+        },
         "other-program": {},
     }
 
@@ -150,6 +175,9 @@ def test_configured_programs_returns_all_enrolled_programs() -> None:
             webhook_url=WEBHOOK_URL,
             webhook_signing_key=WEBHOOK_SIGNING_KEY,
             managed_vmi_file_delivery_enabled=False,
+            invitations_enabled=True,
+            invitation_base_url="https://first-dpw.example",
+            invitation_api_key="first-dpw-key",
             s3_destination_bucket="destination-bucket",
             s3_destination_region="us-east-1",
             s3_destination_prefix="VMI_",
@@ -159,6 +187,9 @@ def test_configured_programs_returns_all_enrolled_programs() -> None:
             webhook_url="https://second.example/webhook",
             webhook_signing_key="second-webhook-signing-key",
             managed_vmi_file_delivery_enabled=False,
+            invitations_enabled=True,
+            invitation_base_url="https://second-dpw.example",
+            invitation_api_key="second-dpw-key",
             s3_destination_bucket="destination-bucket",
             s3_destination_region="us-east-1",
             s3_destination_prefix="VMI_",
