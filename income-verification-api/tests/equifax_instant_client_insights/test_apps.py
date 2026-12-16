@@ -37,10 +37,12 @@ def test_equifax_is_disabled_by_default_without_credentials(
     assert _APP not in configuration["INSTALLED_APPS"]
 
 
-def test_disabled_adapter_does_not_parse_equifax_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_disabled_adapter_still_parses_equifax_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("EQUIFAX_ADAPTER_ENABLED", "False")
-    monkeypatch.setenv("EQUIFAX_RETRY_MAX_ATTEMPTS", "invalid-count")
-    assert run_path(settings_module.__file__)["ADAPTERS"][_APP] == {"enabled": False}
+    monkeypatch.setenv("EQUIFAX_LOOKUP_TIMEOUT_SECONDS", "7")
+    declaration = run_path(settings_module.__file__)["ADAPTERS"][_APP]
+    assert declaration["enabled"] is False
+    assert declaration["config"]["lookup_timeout_seconds"] == 7
 
 
 def test_enabled_adapter_requires_an_explicit_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -56,23 +58,27 @@ def test_enabled_adapter_requires_an_explicit_environment(monkeypatch: pytest.Mo
 
 
 @pytest.mark.parametrize(
-    ("name", "value"),
+    "name",
     [
-        ("EQUIFAX_RETRY_MAX_ATTEMPTS", "invalid-count"),
-        ("EQUIFAX_BREAKER_RESET_TIMEOUT_SECONDS", "inf"),
-        ("EQUIFAX_RETRY_INITIAL_SECONDS", "nan"),
+        "EQUIFAX_BREAKER_RESET_TIMEOUT_SECONDS",
+        "EQUIFAX_RETRY_INITIAL_SECONDS",
+        "EQUIFAX_RETRY_MAX_SECONDS",
     ],
 )
-def test_invalid_equifax_environment_settings_fail_safely(
-    name: str, value: str, monkeypatch: pytest.MonkeyPatch
+def test_nonfinite_equifax_resilience_settings_fail_startup(
+    name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("EQUIFAX_ADAPTER_ENABLED", "True")
-    monkeypatch.setenv(name, value)
+    monkeypatch.setenv(name, "9" * 310)
 
-    with pytest.raises(ImproperlyConfigured) as error:
-        run_path(settings_module.__file__)
-
-    assert "invalid-count" not in str(error.value)
+    declaration = run_path(settings_module.__file__)["ADAPTERS"][_APP]
+    declaration["config"] = _CONFIG
+    configuration = apps.EquifaxAdapterConfig(_APP, import_module(_APP))
+    with (
+        override_settings(ADAPTERS={_APP: declaration}),
+        pytest.raises(ImproperlyConfigured, match="retry or circuit-breaker settings"),
+    ):
+        configuration.ready()
 
 
 @pytest.mark.parametrize(

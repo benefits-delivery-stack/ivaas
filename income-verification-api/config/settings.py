@@ -11,12 +11,10 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 from collections.abc import Mapping
-from math import isfinite
 from pathlib import Path
 from typing import Any
 
 import environ
-from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -159,51 +157,6 @@ LOGGING: dict[str, Any] = {
 }
 
 
-def _equifax_float(name: str, default: float) -> float:
-    try:
-        value: float = env.float(name, default=default)
-    except ValueError:
-        raise ImproperlyConfigured(f"{name} must be a finite number.") from None
-    if not isfinite(value):
-        raise ImproperlyConfigured(f"{name} must be a finite number.")
-    return value
-
-
-def _equifax_settings() -> Mapping[str, object]:
-    """Read Equifax settings only when this deployment enables the adapter."""
-    if not env.bool("EQUIFAX_ADAPTER_ENABLED", default=False):
-        return {"enabled": False}
-    try:
-        max_attempts = env.int("EQUIFAX_RETRY_MAX_ATTEMPTS", default=3)
-        failure_threshold = env.int("EQUIFAX_BREAKER_FAILURE_THRESHOLD", default=5)
-    except ValueError:
-        raise ImproperlyConfigured("Equifax retry and breaker counts must be integers.") from None
-    return {
-        "enabled": True,
-        "config": {
-            "environment": env.str("EQUIFAX_ENVIRONMENT", default=""),
-            "client_id": env.str("EQUIFAX_CLIENT_ID", default=""),
-            "client_secret": env.str("EQUIFAX_CLIENT_SECRET", default=""),
-            "organization_id": env.str("EQUIFAX_ORGANIZATION_ID", default=""),
-            "programs": env.list("EQUIFAX_PROGRAMS", default=[]),
-            "token_timeout_seconds": _equifax_float("EQUIFAX_TOKEN_TIMEOUT_SECONDS", 5.0),
-            "lookup_timeout_seconds": _equifax_float("EQUIFAX_LOOKUP_TIMEOUT_SECONDS", 10.0),
-        },
-        "retry_policy": {
-            "max_attempts": max_attempts,
-            "backoff": {
-                "strategy": "exponential",
-                "initial_seconds": _equifax_float("EQUIFAX_RETRY_INITIAL_SECONDS", 0.5),
-                "max_seconds": _equifax_float("EQUIFAX_RETRY_MAX_SECONDS", 2.0),
-            },
-        },
-        "circuit_breaker": {
-            "failure_threshold": failure_threshold,
-            "reset_timeout_seconds": _equifax_float("EQUIFAX_BREAKER_RESET_TIMEOUT_SECONDS", 30),
-        },
-    }
-
-
 # Adapter configurations
 # Each key is a Django app module.
 # Enabled adapters join INSTALLED_APPS, expose their urls module under /api/, and log via the
@@ -236,7 +189,30 @@ ADAPTERS: Mapping[str, Mapping[str, object]] = {
             ),
         },
     },
-    "equifax_instant_client_insights_adapter": _equifax_settings(),
+    "equifax_instant_client_insights_adapter": {
+        "enabled": env.bool("EQUIFAX_ADAPTER_ENABLED", default=False),
+        "config": {
+            "environment": env.str("EQUIFAX_ENVIRONMENT", default=""),
+            "client_id": env.str("EQUIFAX_CLIENT_ID", default=""),
+            "client_secret": env.str("EQUIFAX_CLIENT_SECRET", default=""),
+            "organization_id": env.str("EQUIFAX_ORGANIZATION_ID", default=""),
+            "programs": env.list("EQUIFAX_PROGRAMS", default=[]),
+            "token_timeout_seconds": env.int("EQUIFAX_TOKEN_TIMEOUT_SECONDS", default=5),
+            "lookup_timeout_seconds": env.int("EQUIFAX_LOOKUP_TIMEOUT_SECONDS", default=10),
+        },
+        "retry_policy": {
+            "max_attempts": env.int("EQUIFAX_RETRY_MAX_ATTEMPTS", default=3),
+            "backoff": {
+                "strategy": "exponential",
+                "initial_seconds": env.float("EQUIFAX_RETRY_INITIAL_SECONDS", default=0.5),
+                "max_seconds": env.float("EQUIFAX_RETRY_MAX_SECONDS", default=2),
+            },
+        },
+        "circuit_breaker": {
+            "failure_threshold": env.int("EQUIFAX_BREAKER_FAILURE_THRESHOLD", default=5),
+            "reset_timeout_seconds": env.float("EQUIFAX_BREAKER_RESET_TIMEOUT_SECONDS", default=30),
+        },
+    },
     "dpw_vmi_adapter": {
         "enabled": env.bool("DPW_VMI_ADAPTER_ENABLED", default=True),
         "config": {
