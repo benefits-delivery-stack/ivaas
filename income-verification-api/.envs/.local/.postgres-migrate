@@ -1,0 +1,4 @@
+# PostgreSQL
+# ------------------------------------------------------------------------------
+POSTGRES_USER=migrate_user
+POSTGRES_PASSWORD=migrate_user_localdev

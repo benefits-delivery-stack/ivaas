@@ -61,6 +61,9 @@ jobs:
       - name: Run VMI integration test
         run: make test-vmi-integration
 
+      - name: Run db-baseline test
+        run: make test-db-baseline
+
       - name: Docker image builds and serves
         run: make up
 
