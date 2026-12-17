@@ -20,6 +20,20 @@ class DeliveryStatus(models.TextChoices):
     FAILED_WEBHOOK = "FAILED_WEBHOOK", "Failed webhook"
 
 
+class DpwVmiInvitation(models.Model):
+    """Bind an IVaaS-issued invitation identifier to its authenticated program."""
+
+    verification_id = models.UUIDField(primary_key=True)
+    program_id = models.TextField()
+
+
+class DpwVmiReportRouting(models.Model):
+    """Bind a DPW report confirmation code to its verified IVaaS program."""
+
+    confirmation_code = models.TextField(primary_key=True)
+    program_id = models.TextField()
+
+
 class DpwVmiDocumentDelivery(models.Model):
     """A durably accepted VMI file delivery awaiting processing."""
 

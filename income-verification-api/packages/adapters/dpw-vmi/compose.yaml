@@ -7,3 +7,17 @@ services:
       - ./scripts/mock_webhook_receiver.py:/mock/mock_webhook_receiver.py:ro
     ports:
       - "127.0.0.1:8900:8900"
+  dpw-invitation-mock:
+    image: python@sha256:3cabfd7d7aaf394e6040e79fa1eec6ca1c52b74ed9188650472695d9a9326999
+    profiles: [tools]
+    command: ["python", "-u", "/mock/mock_invitation_api.py"]
+    volumes:
+      - ./scripts/mock_invitation_api.py:/mock/mock_invitation_api.py:ro
+    environment:
+      MOCK_DPW_INVITATION_API_KEY: local-mock-invitation-key
+      MOCK_DPW_WEBHOOK_API_KEY: "00000000000000000000000000000000"
+      MOCK_DPW_WEBHOOK_URL: http://host.docker.internal:8001/api/dpw-vmi/v1/income-report
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:8910:8910"

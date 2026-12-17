@@ -14,6 +14,7 @@ from ivaas_core.api import LogField
 from dpw_vmi_adapter.apps import DpwVmiAdapterConfig
 from dpw_vmi_adapter.forwarding import forward_webhook
 from dpw_vmi_adapter.models import DeliveryStatus, DpwVmiDocumentDelivery
+from dpw_vmi_adapter.programs import DpwVmiProgram
 from dpw_vmi_adapter.s3_delivery import CopyFailure, copy_document
 
 logger = logging.getLogger(__name__)
@@ -108,8 +109,8 @@ def _process_claim(claim: Claim) -> None:
     configuration = apps.get_app_config("dpw_vmi_adapter")
     if not isinstance(configuration, DpwVmiAdapterConfig):
         raise RuntimeError("DPW VMI adapter configuration is unavailable")
-    program = configuration.program
-    if delivery.program_id != program.program_id:
+    program = configuration.programs_by_id.get(delivery.program_id)
+    if program is None:
         _record_result(claim, success=False, category="program_configuration")
         return
     if claim.status == DeliveryStatus.PENDING_FILE:
@@ -131,15 +132,18 @@ def _process_claim(claim: Claim) -> None:
         else:
             _record_result(claim, success=True)
     else:
-        _process_webhook_claim(claim, delivery, configuration)
+        _process_webhook_claim(claim, delivery, configuration, program)
 
 
 def _process_webhook_claim(
-    claim: Claim, delivery: DpwVmiDocumentDelivery, configuration: DpwVmiAdapterConfig
+    claim: Claim,
+    delivery: DpwVmiDocumentDelivery,
+    configuration: DpwVmiAdapterConfig,
+    program: DpwVmiProgram,
 ) -> None:
     response = forward_webhook(
         bytes(delivery.raw_body),
-        program=configuration.program,
+        program=program,
         timeout_seconds=configuration.program_timeout_seconds,
         vmi_timestamp=delivery.vmi_timestamp,
         confirmation_code=delivery.confirmation_code,
