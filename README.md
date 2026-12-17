@@ -24,7 +24,7 @@ This project began as a collaboration between the State of Colorado and the Bene
 ## Roadmap
 
 - [x] Core API with adapter logic
-- [ ] Equifax - Instant Client Insights for Eligibility (v3)
+- [x] Equifax - Instant Client Insights for Eligibility (v3)
 - [ ] Adapter for Verify My Income
 - [x] Support for custom adapters
 - [ ] Usage metrics
