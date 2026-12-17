@@ -99,6 +99,7 @@ def test_enabled_invitations_require_valid_configuration(
     }
     with (
         override_settings(
+            DEBUG=False,
             ADAPTERS={
                 "dpw_vmi_adapter": {
                     "enabled": True,

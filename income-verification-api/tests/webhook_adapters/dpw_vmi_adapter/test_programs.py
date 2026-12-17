@@ -91,6 +91,52 @@ def test_configured_programs_allows_http_in_debug_mode() -> None:
     assert result[0].webhook_url == webhook_url
 
 
+@pytest.mark.parametrize("base_url", ["http://127.0.0.1:8910", "http://dpw.example"])
+def test_invitation_base_url_allows_http_in_debug_mode(base_url: str) -> None:
+    configuration = {
+        **program_configuration()["dpw_vmi"],
+        "invitations_enabled": True,
+        "invitation_base_url": base_url,
+        "invitation_api_key": "local-mock-invitation-key",
+    }
+
+    with override_settings(DEBUG=True, PROGRAMS={PROGRAM_ID: {"dpw_vmi": configuration}}):
+        result = configured_programs()
+
+    assert result[0].invitation_base_url == base_url
+
+
+def test_invitation_base_url_rejects_local_http_outside_debug() -> None:
+    configuration = {
+        **program_configuration()["dpw_vmi"],
+        "invitations_enabled": True,
+        "invitation_base_url": "http://127.0.0.1:8910",
+        "invitation_api_key": "local-mock-invitation-key",
+    }
+
+    with (
+        override_settings(DEBUG=False, PROGRAMS={PROGRAM_ID: {"dpw_vmi": configuration}}),
+        pytest.raises(ImproperlyConfigured, match=r"invitation_base_url.*HTTPS URL"),
+    ):
+        configured_programs()
+
+
+@pytest.mark.parametrize("suffix", ["?token=value", "#fragment"])
+def test_invitation_base_url_rejects_query_or_fragment(suffix: str) -> None:
+    configuration = {
+        **program_configuration()["dpw_vmi"],
+        "invitations_enabled": True,
+        "invitation_base_url": f"https://dpw.example{suffix}",
+        "invitation_api_key": "test-key",
+    }
+
+    with (
+        override_settings(DEBUG=False, PROGRAMS={PROGRAM_ID: {"dpw_vmi": configuration}}),
+        pytest.raises(ImproperlyConfigured, match="must not include a query or fragment"),
+    ):
+        configured_programs()
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 def test_configured_programs_reads_managed_delivery_flag(enabled: bool) -> None:
     with override_settings(

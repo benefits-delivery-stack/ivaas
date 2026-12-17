@@ -137,23 +137,16 @@ def _validated_invitation_base_url(program_id: str, value: object, *, enabled: b
         raise ImproperlyConfigured(
             f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_base_url'] must be configured."
         )
-    try:
-        parsed = urlsplit(value)
-        _ = parsed.port
-    except ValueError:
+    if not _is_url(value):
         raise ImproperlyConfigured(
-            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_base_url'] must be an HTTPS URL."
-        ) from None
-    if (
-        parsed.scheme != "https"
-        or not parsed.hostname
-        or parsed.username
-        or parsed.password
-        or parsed.query
-        or parsed.fragment
-    ):
+            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_base_url'] must be an HTTPS URL "
+            "or HTTP URL in debug mode."
+        )
+    parsed = urlsplit(value)
+    if parsed.query or parsed.fragment:
         raise ImproperlyConfigured(
-            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_base_url'] must be an HTTPS URL."
+            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_base_url'] "
+            "must not include a query or fragment."
         )
     return value
 

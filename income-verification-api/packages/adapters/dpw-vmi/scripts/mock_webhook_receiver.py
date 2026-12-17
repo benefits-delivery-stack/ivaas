@@ -3,12 +3,16 @@
 
 import hashlib
 import hmac
+import json
+import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 _WEBHOOK_RECEIVER_URL = "http://127.0.0.1:8900/mock-program/vmi-webhooks"
 _SIGNING_KEY = "00000000000000000000000000000000"
+_received: dict[str, list[str]] = {}
+_lock = threading.Lock()
 
 
 def _signature_is_valid(
@@ -25,6 +29,21 @@ def _signature_is_valid(
 
 
 class _ProgramWebhookHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        prefix = "/mock-program/received/"
+        if not self.path.startswith(prefix):
+            self._respond(HTTPStatus.NOT_FOUND)
+            return
+        confirmation_code = self.path.removeprefix(prefix)
+        with _lock:
+            events = list(_received.get(confirmation_code, []))
+        body = json.dumps({"events": events}).encode()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self) -> None:
         if self.path != urlsplit(_WEBHOOK_RECEIVER_URL).path:
             self._respond(HTTPStatus.NOT_FOUND)
@@ -43,6 +62,15 @@ class _ProgramWebhookHandler(BaseHTTPRequestHandler):
             self.log_error("Rejected webhook with an invalid IVaaS signature")
             self._respond(HTTPStatus.UNAUTHORIZED)
             return
+
+        try:
+            event_type = json.loads(body)["event_type"]
+        except KeyError, TypeError, ValueError:
+            self._respond(HTTPStatus.BAD_REQUEST)
+            return
+        confirmation_code = self.headers.get("X-VMI-Confirmation-Code", "")
+        with _lock:
+            _received.setdefault(confirmation_code, []).append(event_type)
 
         self.log_message(
             "Received valid webhook request_id=%s confirmation_code=%s bytes=%d",

@@ -26,7 +26,7 @@ Public webhook adapter for Digital Public Works Verify My Income (VMI).
 | `webhook_api_key`                   | DPW key used to verify incoming webhook signatures for this program                                       | Non-empty string                                                                                       |
 | `webhook_signing_key`               | The key used to sign webhook events sent from IVaaS to the program                                        | Non-empty string                                                                                       |
 | `invitations_enabled`               | Whether this program may create DPW invitation links through IVaaS                                        | Boolean, default `False`                                                                               |
-| `invitation_base_url`               | DPW API base URL for this program                                                                         | HTTPS URL when invitations are enabled                                                                 |
+| `invitation_base_url`               | DPW API base URL for this program                                                                         | HTTPS URL when invitations are enabled; HTTP allowed in debug mode                                      |
 | `invitation_api_key`                | DPW API key held by IVaaS for this program                                                                | Non-empty string when invitations are enabled                                                          |
 | `managed_vmi_file_delivery_enabled` | Whether IVaaS acts as an intermediary for file delivery, or if DPW delivers files directly to the program | Boolean, e.g. `False`                                                                                  |
 | `s3_destination_bucket`             | Program bucket receiving files copied from the IVaaS inbox                                                | Non-empty bucket name when managed delivery is enabled                                                 |
@@ -124,3 +124,9 @@ To smoke test legacy webhook forwarding locally, send the sample events to a [mo
 For managed delivery, run `make test-vmi-integration` against FakeCloud. A manual
 `TransmissionComplete` test also needs a preceding invitation and report with the same
 confirmation code, plus the matching file in the IVaaS S3 inbox.
+
+To test the invitation-to-webhook flow locally without DPW, run `make run-vmi-invitation`
+and then `make test-e2e-vmi-invitation` in another terminal. This starts mock DPW and program
+endpoints and runs IVaaS on port 8001 with legacy routing cleared. It uses the committed local
+env files, without optional developer secrets. The debug API listens on all host interfaces so
+the Docker mock can call back; use this target on a trusted network.

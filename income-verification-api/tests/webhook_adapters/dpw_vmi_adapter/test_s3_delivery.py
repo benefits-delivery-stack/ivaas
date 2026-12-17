@@ -134,8 +134,11 @@ def test_fakecloud_worker_copies_exact_archive(
     monkeypatch.setattr(configuration, "s3_endpoint_url", endpoint)
     monkeypatch.setattr(
         configuration,
-        "program",
-        replace(PROGRAM, s3_destination_bucket=destination_bucket),
+        "programs_by_id",
+        {
+            **configuration.programs_by_id,
+            PROGRAM.program_id: replace(PROGRAM, s3_destination_bucket=destination_bucket),
+        },
     )
     sender = Mock(return_value=ProgramResponse(204, b"", None))
     monkeypatch.setattr("dpw_vmi_adapter.worker.forward_webhook", sender)
