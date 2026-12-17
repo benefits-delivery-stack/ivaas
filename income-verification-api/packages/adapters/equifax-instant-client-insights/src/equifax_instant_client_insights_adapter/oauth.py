@@ -1,14 +1,17 @@
 """Request Equifax OAuth access tokens and reuse each until shortly before expiry."""
 
+import logging
 import re
 import time
-from http import HTTPStatus
 from urllib.parse import urlencode
 from urllib.request import Request
 
-from ivaas_core import IncomeSourceError, SourceResponseInvalid, SourceTimeout, SourceUnavailable
+from ivaas_core import SourceResponseInvalid
 
+from equifax_instant_client_insights_adapter.outcomes import token_status_error
 from equifax_instant_client_insights_adapter.transport import send
+
+logger = logging.getLogger(__name__)
 
 # Equifax documents this one scope for its Sandbox, Test and Production environments.
 _SCOPE = "https://api.equifax.com/business/instantclientinsights/v3"
@@ -54,6 +57,10 @@ class EquifaxOAuth:
         """
         cached = self._cached
         if cached is not None and time.monotonic() < cached[1]:
+            logger.info(
+                "Reusing cached Equifax access token",
+                extra={"event.name": "equifax.oauth.token_reused"},
+            )
             return cached[0]
 
         # Safe for S310: startup validation accepts only HTTPS URLs, and redirects are refused.
@@ -63,35 +70,47 @@ class EquifaxOAuth:
             headers={"Content-Type": "application/x-www-form-urlencoded"},
             method="POST",
         )
+        logger.info(
+            "Fetching Equifax access token",
+            extra={"event.name": "equifax.oauth.token_fetch_started"},
+        )
         status, body = send(
             request,
             timeout_seconds=self._timeout_seconds,
             description="Equifax token request",
         )
-        if not 200 <= status < 300:
-            raise _token_status_error(status)
+        if error := token_status_error(status):
+            logger.warning(
+                "Equifax token endpoint returned an error status",
+                extra={
+                    "event.name": "equifax.oauth.token_fetch_failed",
+                    "http.response.status_code": status,
+                },
+            )
+            raise error
 
         body = body or {}
         token = body.get("access_token")
         if not (isinstance(token, str) and _BEARER_TOKEN.fullmatch(token)):
+            logger.warning(
+                "Equifax token response had no usable access token",
+                extra={
+                    "event.name": "equifax.oauth.token_fetch_failed",
+                    "http.response.status_code": status,
+                },
+            )
             raise SourceResponseInvalid("Equifax token response had no usable access token.")
         lifetime = _lifetime_seconds(body.get("expires_in"))
         self._cached = (token, time.monotonic() + lifetime - _EXPIRY_MARGIN_SECONDS)
+        logger.info(
+            "Fetched Equifax access token",
+            extra={"event.name": "equifax.oauth.token_fetched"},
+        )
         return token
 
     def discard(self) -> None:
         """Stop reusing the current token, for example after Equifax rejects it."""
         self._cached = None
-
-
-def _token_status_error(status: int) -> IncomeSourceError:
-    message = f"Equifax token request returned HTTP {status}."
-    if status in (HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.GATEWAY_TIMEOUT):
-        return SourceTimeout(message)
-    if status == HTTPStatus.TOO_MANY_REQUESTS or status >= 500:
-        return SourceUnavailable(message)
-    # Credential or request problems: the base class keeps them out of retries.
-    return IncomeSourceError(message)
 
 
 def _lifetime_seconds(expires_in: object) -> int:

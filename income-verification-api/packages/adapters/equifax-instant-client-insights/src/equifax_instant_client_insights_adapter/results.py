@@ -1,9 +1,8 @@
 """Select the SSV income and employment fields that IVaaS returns."""
 
-from http import HTTPStatus
 from typing import Annotated, NotRequired, TypedDict
 
-from ivaas_core import SourceResponseInvalid, SourceTimeout, SourceUnavailable, SubjectNotFound
+from ivaas_core import SourceResponseInvalid
 from pydantic import Field, TypeAdapter, ValidationError
 
 
@@ -142,64 +141,19 @@ class EquifaxRawIncome(TypedDict):
 
 
 _RAW_INCOME = TypeAdapter(EquifaxRawIncome)
-_INVALID_RESULT = "Equifax returned an invalid eligibility result."
 
 
-def select_income(status: int, body: dict[str, object] | None) -> EquifaxRawIncome:
-    """Translate Equifax outcomes and discard fields outside the SSV response contract."""
-    body = body or {}
-    result = body.get("socialServiceTransactionResponse")
-    section = result if isinstance(result, dict) else {}
-    records = section.get("socialServiceResponses")
-    error = section.get("error")
-    report_code = error.get("statusCode") if isinstance(error, dict) else None
-    response_code = body.get("efxErrorCode")
-
-    # A contradictory result is invalid even when Equifax uses a retryable HTTP status.
-    if records and any(code in (3001, "3001") for code in (report_code, response_code)):
-        raise SourceResponseInvalid(_INVALID_RESULT)
-    if status in (HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.GATEWAY_TIMEOUT):
-        raise SourceTimeout("Equifax eligibility request timed out.")
-    if status in (
-        HTTPStatus.UNAUTHORIZED,
-        HTTPStatus.TOO_MANY_REQUESTS,
-        HTTPStatus.INTERNAL_SERVER_ERROR,
-        HTTPStatus.BAD_GATEWAY,
-        HTTPStatus.SERVICE_UNAVAILABLE,
-    ):
-        raise SourceUnavailable("Equifax eligibility service is temporarily unavailable.")
-    if status not in (HTTPStatus.OK, HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND):
-        raise SourceResponseInvalid(_INVALID_RESULT)
-    if result is not None and not isinstance(result, dict):
-        raise SourceResponseInvalid(_INVALID_RESULT)
-    if records is not None and not isinstance(records, list):
-        raise SourceResponseInvalid(_INVALID_RESULT)
-    if error is not None and report_code is None:
-        raise SourceResponseInvalid(_INVALID_RESULT)
-
-    if (
-        report_code is not None
-        and response_code is not None
-        and str(report_code) != str(response_code)
-    ):
-        raise SourceResponseInvalid(_INVALID_RESULT)
-    code = report_code if report_code is not None else response_code
-    if code in (3001, "3001"):
-        raise SubjectNotFound("Equifax found no matching income and employment records.")
-    if code in (1001, "1001"):
-        raise SourceUnavailable("Equifax reported a temporary source failure.")
-    if code is not None or status != HTTPStatus.OK or not records:
-        raise SourceResponseInvalid(_INVALID_RESULT)
-    if section.get("statusSeverity") == "ERROR":
-        raise SourceResponseInvalid(_INVALID_RESULT)
-
+def project_income(body: dict[str, object]) -> EquifaxRawIncome:
+    """Validate employer records and keep only the fields in the SSV response contract."""
     try:
         income = _RAW_INCOME.validate_python(body, strict=True)
     except ValidationError:
-        raise SourceResponseInvalid(_INVALID_RESULT) from None
+        raise SourceResponseInvalid(
+            "Equifax eligibility returned invalid income or employment fields."
+        ) from None
     for record in income["socialServiceTransactionResponse"]["socialServiceResponses"]:
         if not any(_has_reported_value(value) for key, value in record.items() if key != "fcra"):
-            raise SourceResponseInvalid(_INVALID_RESULT)
+            raise SourceResponseInvalid("Equifax returned an employer record without usable data.")
     return income
 
 

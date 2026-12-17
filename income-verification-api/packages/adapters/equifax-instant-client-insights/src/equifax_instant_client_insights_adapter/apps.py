@@ -86,6 +86,7 @@ class EquifaxAdapterConfig(AppConfig):
             client,
             organization_id=organization_id,
             programs=cast("list[str]", programs),
+            environment=environment,
         )
 
 

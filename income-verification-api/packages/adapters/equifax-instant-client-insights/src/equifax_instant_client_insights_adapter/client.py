@@ -1,12 +1,15 @@
 """Send eligibility lookups to Equifax Instant Client Insights for Eligibility."""
 
 import json
+import logging
 from collections.abc import Mapping
 from http import HTTPStatus
 from urllib.request import Request
 
 from equifax_instant_client_insights_adapter.oauth import EquifaxOAuth
 from equifax_instant_client_insights_adapter.transport import send
+
+logger = logging.getLogger(__name__)
 
 
 class EquifaxClient:
@@ -53,6 +56,10 @@ class EquifaxClient:
             data=json.dumps(payload).encode(),
             headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
             method="POST",
+        )
+        logger.info(
+            "Sending Equifax eligibility request",
+            extra={"event.name": "equifax.eligibility.request_started"},
         )
         status, body = send(
             request,

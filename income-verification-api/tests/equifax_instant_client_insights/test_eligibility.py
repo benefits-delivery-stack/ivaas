@@ -66,7 +66,9 @@ class _TokenVerifier:
 
 
 @pytest.fixture
-def equifax_api(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def equifax_api(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    # Tests choose another Equifax environment with indirect parametrization.
+    environment = getattr(request, "param", "sandbox")
     installed_apps = [app for app in settings.INSTALLED_APPS if app not in settings.ADAPTERS]
     monkeypatch.setattr(
         get_api_authentication(),
@@ -86,7 +88,7 @@ def equifax_api(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
                 _APP: {
                     "enabled": True,
                     "config": {
-                        "environment": "sandbox",
+                        "environment": environment,
                         "client_id": "test-client-id",
                         "client_secret": "test-client-credential",
                         "organization_id": "example-organization",
@@ -348,23 +350,116 @@ def test_unusable_result_is_a_safe_error_without_retry(
     lookup.assert_called_once()
 
 
-@pytest.mark.parametrize("status", [200, 503])
-def test_no_match_code_with_records_is_contradictory(
-    client: Client, lookup: Mock, status: int
+def _no_match_with(records: object) -> dict[str, object]:
+    return {
+        "socialServiceTransactionResponse": {
+            "error": {"statusCode": "3001"},
+            "socialServiceResponses": records,
+        }
+    }
+
+
+def test_sandbox_records_beside_no_match_code_return_selected_income(
+    client: Client, lookup: Mock
 ) -> None:
+    discarded = "outside-income-and-employment"
     lookup.return_value = (
-        status,
+        200,
         {
+            "transactionId": "test-transaction",
+            "personInformation": {"data": discarded},
             "socialServiceTransactionResponse": {
+                "statusSeverity": "INFO",
                 "error": {"statusCode": "3001"},
-                "socialServiceResponses": [_EMPLOYER_RECORD],
-            }
+                "socialServiceResponses": [{**_EMPLOYER_RECORD, "futureField": discarded}],
+            },
         },
     )
+
     response = _post(client)
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "OK"
+    assert result["rawIncome"] == _SUCCESS
+    lookup.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("equifax_api", "status", "response_body"),
+    [
+        pytest.param("test", 200, _no_match_with([_EMPLOYER_RECORD]), id="test"),
+        pytest.param("production", 200, _no_match_with([_EMPLOYER_RECORD]), id="production"),
+        pytest.param("sandbox", 404, _no_match_with([_EMPLOYER_RECORD]), id="sandbox-404"),
+        pytest.param("sandbox", 503, _no_match_with([_EMPLOYER_RECORD]), id="sandbox-503"),
+        pytest.param(
+            "sandbox",
+            200,
+            {
+                "efxErrorCode": "3001",
+                "socialServiceTransactionResponse": {"socialServiceResponses": [_EMPLOYER_RECORD]},
+            },
+            id="sandbox-top-level-code",
+        ),
+        pytest.param(
+            "sandbox",
+            200,
+            {**_no_match_with([_EMPLOYER_RECORD]), "efxErrorCode": "3001"},
+            id="sandbox-both-codes",
+        ),
+        pytest.param(
+            "sandbox",
+            200,
+            {
+                "socialServiceTransactionResponse": {
+                    "statusSeverity": "ERROR",
+                    "error": {"statusCode": "3001"},
+                    "socialServiceResponses": [_EMPLOYER_RECORD],
+                }
+            },
+            id="sandbox-error-severity",
+        ),
+        pytest.param("sandbox", 200, _no_match_with("not-a-list"), id="malformed-records"),
+        pytest.param(
+            "sandbox",
+            200,
+            _no_match_with([{"historicalPayPeriodSummary": "not-a-list"}]),
+            id="invalid-field",
+        ),
+        pytest.param(
+            "sandbox", 200, _no_match_with([{"employer": {"name1": None}}]), id="unusable-record"
+        ),
+        pytest.param(
+            "sandbox", 200, _no_match_with([{"futureField": "unselected"}]), id="unselected-only"
+        ),
+    ],
+    indirect=["equifax_api"],
+)
+def test_records_beside_no_match_code_are_invalid_unless_sandbox_success(
+    client: Client,
+    lookup: Mock,
+    status: int,
+    response_body: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    logger = logging.getLogger(_APP)
+    monkeypatch.setattr(logger, "handlers", [caplog.handler])
+    monkeypatch.setattr(logger, "propagate", False)
+    lookup.return_value = (status, response_body)
+
+    response = _post(client)
+
     assert response.status_code == 502
     assert response.json()["code"] == ErrorCode.INVALID_SOURCE_RESPONSE
     lookup.assert_called_once()
+    failures = [
+        record
+        for record in caplog.records
+        if getattr(record, "event.name", None) == "equifax.eligibility.request_failed"
+    ]
+    assert {getattr(record, "http.response.status_code") for record in failures} == {status}
+    assert "Example Employer" not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -417,6 +512,10 @@ def test_retry_logs_omit_credentials_and_subject_data(
     monkeypatch.setattr(oauth, "send", exchange)
     monkeypatch.setattr(equifax_client, "send", request)
     monkeypatch.setattr(logging.getLogger("ivaas_core"), "handlers", [caplog.handler])
+    logger = logging.getLogger(_APP)
+    monkeypatch.setattr(logger, "handlers", [caplog.handler])
+    monkeypatch.setattr(logger, "propagate", False)
+    caplog.set_level(logging.INFO, logger=_APP)
 
     response = _post(client)
 
@@ -426,7 +525,20 @@ def test_retry_logs_omit_credentials_and_subject_data(
     formatter = JsonLogFormatter()
     logs = "\n".join(formatter.format(record) for record in caplog.records)
     assert "attempt 3 of 3 failed" in logs
-    for sensitive in (_SSN["socialSecurityNumber"], oauth_value, vendor_description):
+    events = {getattr(record, "event.name", None) for record in caplog.records}
+    assert {
+        "equifax.oauth.token_fetch_started",
+        "equifax.oauth.token_fetched",
+        "equifax.oauth.token_reused",
+        "equifax.eligibility.request_started",
+        "equifax.eligibility.request_failed",
+    } <= events
+    for sensitive in (
+        _SSN["socialSecurityNumber"],
+        oauth_value,
+        vendor_description,
+        "example-credential",
+    ):
         assert sensitive not in logs
         assert sensitive not in response.content.decode()
 

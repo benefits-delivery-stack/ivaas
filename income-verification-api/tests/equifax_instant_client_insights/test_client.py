@@ -1,10 +1,12 @@
 """Check the Equifax OAuth exchange and eligibility lookup client."""
 
 import json
+import logging
 import socket
 from email.message import Message
 from http.client import IncompleteRead
 from io import BytesIO
+from ssl import SSLCertVerificationError
 from typing import override
 from unittest.mock import Mock
 from urllib.error import HTTPError, URLError
@@ -13,7 +15,7 @@ from urllib.request import BaseHandler, Request, build_opener
 from urllib.response import addinfourl
 
 import pytest
-from equifax_instant_client_insights_adapter import transport
+from equifax_instant_client_insights_adapter import oauth, transport
 from equifax_instant_client_insights_adapter.client import EquifaxClient
 from ivaas_core import IncomeSourceError, SourceResponseInvalid, SourceTimeout, SourceUnavailable
 
@@ -211,13 +213,25 @@ def test_lookup_refuses_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize("failing_request", ["token", "eligibility"])
 @pytest.mark.parametrize(
-    ("error", "expected_type", "outcome"),
+    ("error", "expected_type", "outcome", "exception_name"),
     [
-        (URLError(TimeoutError("equifax.example")), SourceTimeout, "timed out"),
-        (TimeoutError("equifax.example"), SourceTimeout, "timed out"),
-        (URLError(socket.gaierror(-2, "equifax.example")), SourceUnavailable, "failed"),
-        (ConnectionResetError("equifax.example"), SourceUnavailable, "failed"),
-        (IncompleteRead(b"equifax.example"), SourceUnavailable, "failed"),
+        (URLError(TimeoutError("equifax.example")), SourceTimeout, "timed out", "TimeoutError"),
+        (TimeoutError("equifax.example"), SourceTimeout, "timed out", "TimeoutError"),
+        (URLError(socket.gaierror(-2, "equifax.example")), SourceUnavailable, "failed", "gaierror"),
+        (
+            URLError(SSLCertVerificationError("equifax.example")),
+            SourceUnavailable,
+            "failed",
+            "SSLCertVerificationError",
+        ),
+        (URLError("equifax.example"), SourceUnavailable, "failed", "URLError"),
+        (
+            ConnectionResetError("equifax.example"),
+            SourceUnavailable,
+            "failed",
+            "ConnectionResetError",
+        ),
+        (IncompleteRead(b"equifax.example"), SourceUnavailable, "failed", "IncompleteRead"),
     ],
 )
 def test_transport_failure_raises_source_error_without_cause(
@@ -226,7 +240,13 @@ def test_transport_failure_raises_source_error_without_cause(
     error: Exception,
     expected_type: type[IncomeSourceError],
     outcome: str,
+    exception_name: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    logger = logging.getLogger(transport.__name__)
+    monkeypatch.setattr(logger, "handlers", [caplog.handler])
+    monkeypatch.setattr(logger, "propagate", False)
     equifax_open.side_effect = [error] if failing_request == "token" else [token_reply(), error]
 
     with pytest.raises(expected_type) as raised:
@@ -235,6 +255,14 @@ def test_transport_failure_raises_source_error_without_cause(
     assert str(raised.value) == f"Equifax {failing_request} request {outcome}."
     assert raised.value.__cause__ is None
     assert raised.value.__suppress_context__
+    (failure,) = [
+        record
+        for record in caplog.records
+        if getattr(record, "event.name", None) == "equifax.http.transport_failed"
+    ]
+    assert getattr(failure, "exception.type") == exception_name
+    assert f"Equifax {failing_request} request" in failure.getMessage()
+    assert "equifax.example" not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -292,8 +320,14 @@ def test_token_status_raises_matching_source_error(
     ],
 )
 def test_token_response_without_usable_access_token_is_invalid(
-    equifax_open: Mock, body: bytes
+    equifax_open: Mock,
+    body: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    logger = logging.getLogger(oauth.__name__)
+    monkeypatch.setattr(logger, "handlers", [caplog.handler])
+    monkeypatch.setattr(logger, "propagate", False)
     equifax_open.side_effect = [reply(200, body)]
 
     with pytest.raises(
@@ -302,3 +336,9 @@ def test_token_response_without_usable_access_token_is_invalid(
         make_client().lookup(PAYLOAD)
 
     assert equifax_open.call_count == 1
+    (failure,) = [
+        record
+        for record in caplog.records
+        if getattr(record, "event.name", None) == "equifax.oauth.token_fetch_failed"
+    ]
+    assert getattr(failure, "http.response.status_code") == 200
