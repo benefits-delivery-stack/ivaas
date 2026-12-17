@@ -62,6 +62,8 @@ class LogField(StrEnum):
     APPLICATION_ID = "ivaas.application.id"
     VERIFICATION_ID = "ivaas.verification.id"
     SOURCE_ID = "ivaas.source.id"
+    SOURCE_STAGE = "ivaas.source.stage"
+    SOURCE_HTTP_STATUS_CODE = "ivaas.source.http.status_code"
 
 
 def get_correlation_id() -> str | None:

@@ -54,12 +54,16 @@ def token_status_error(status: int) -> IncomeSourceError | None:
     """Return the error for a token HTTP status, or None for a successful status."""
     if 200 <= status < 300:
         return None
-    message = f"Equifax token request returned HTTP {status}."
+    error_type: type[IncomeSourceError] = IncomeSourceError
     if status in _TIMEOUT_STATUSES:
-        return SourceTimeout(message)
-    if status == HTTPStatus.TOO_MANY_REQUESTS or status >= 500:
-        return SourceUnavailable(message)
-    return IncomeSourceError(message)
+        error_type = SourceTimeout
+    elif status == HTTPStatus.TOO_MANY_REQUESTS or status >= 500:
+        error_type = SourceUnavailable
+    return error_type(
+        f"Equifax token request returned HTTP {status}.",
+        source_stage="token",
+        source_http_status=status,
+    )
 
 
 def eligibility_result(

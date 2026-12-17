@@ -255,6 +255,8 @@ def test_transport_failure_raises_source_error_without_cause(
     assert str(raised.value) == f"Equifax {failing_request} request {outcome}."
     assert raised.value.__cause__ is None
     assert raised.value.__suppress_context__
+    assert raised.value.source_stage == failing_request
+    assert raised.value.source_http_status is None
     (failure,) = [
         record
         for record in caplog.records
@@ -275,8 +277,11 @@ def test_unreadable_lookup_response_raises_source_error(
     unreadable = addinfourl(UnreadableBody(error), Message(), ELIGIBILITY_URL, code=200)
     equifax_open.side_effect = [token_reply(), unreadable]
 
-    with pytest.raises(expected_type):
+    with pytest.raises(expected_type) as raised:
         make_client().lookup(PAYLOAD)
+
+    assert raised.value.source_stage == "eligibility"
+    assert raised.value.source_http_status == 200
 
 
 @pytest.mark.parametrize(

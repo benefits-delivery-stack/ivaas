@@ -77,7 +77,7 @@ class EquifaxOAuth:
         status, body = send(
             request,
             timeout_seconds=self._timeout_seconds,
-            description="Equifax token request",
+            stage="token",
         )
         if error := token_status_error(status):
             logger.warning(
@@ -99,7 +99,11 @@ class EquifaxOAuth:
                     "http.response.status_code": status,
                 },
             )
-            raise SourceResponseInvalid("Equifax token response had no usable access token.")
+            raise SourceResponseInvalid(
+                "Equifax token response had no usable access token.",
+                source_stage="token",
+                source_http_status=status,
+            )
         lifetime = _lifetime_seconds(body.get("expires_in"))
         self._cached = (token, time.monotonic() + lifetime - _EXPIRY_MARGIN_SECONDS)
         logger.info(

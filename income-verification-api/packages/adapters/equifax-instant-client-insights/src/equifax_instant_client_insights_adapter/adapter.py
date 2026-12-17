@@ -55,6 +55,8 @@ class EquifaxAdapter(IncomeSourceAdapter["EligibilityRequest", VerificationConte
         try:
             income = eligibility_result(status, body, environment=self._environment)
         except (SourceResponseInvalid, SourceTimeout, SourceUnavailable) as error:
+            error.source_stage = "eligibility"
+            error.source_http_status = status
             logger.warning(
                 "%s",
                 error,

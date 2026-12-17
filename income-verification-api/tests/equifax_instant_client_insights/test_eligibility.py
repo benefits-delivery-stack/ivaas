@@ -1,5 +1,6 @@
 """Exercise the Equifax adapter through its program-facing endpoint."""
 
+import json
 import logging
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
@@ -50,6 +51,10 @@ _SUCCESS = {
     "transactionId": "test-transaction",
     "socialServiceTransactionResponse": {"socialServiceResponses": [_EMPLOYER_RECORD]},
 }
+_CLIENT_CREDENTIAL = "test-client-credential"
+_BEARER_VALUE = "synthetic-bearer-value"
+_TOKEN_REPLY = (200, {"access_token": _BEARER_VALUE, "expires_in": 3600})
+_TERMINAL_FAILURE = "income_verification.request.failed"
 
 
 class _TokenVerifier:
@@ -90,7 +95,7 @@ def equifax_api(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch)
                     "config": {
                         "environment": environment,
                         "client_id": "test-client-id",
-                        "client_secret": "test-client-credential",
+                        "client_secret": _CLIENT_CREDENTIAL,
                         "organization_id": "example-organization",
                         "programs": ["SNAP"],
                         "token_timeout_seconds": 1.0,
@@ -537,10 +542,97 @@ def test_retry_logs_omit_credentials_and_subject_data(
         _SSN["socialSecurityNumber"],
         oauth_value,
         vendor_description,
-        "example-credential",
+        _CLIENT_CREDENTIAL,
     ):
         assert sensitive not in logs
         assert sensitive not in response.content.decode()
+
+
+def _terminal_failure(caplog: pytest.LogCaptureFixture) -> dict[str, object]:
+    formatter = JsonLogFormatter()
+    logs: list[dict[str, object]] = [
+        json.loads(formatter.format(record)) for record in caplog.records
+    ]
+    return [log for log in logs if log.get("event.name") == _TERMINAL_FAILURE][-1]
+
+
+@pytest.mark.parametrize(
+    ("token_reply", "lookup_reply", "stage", "source_status", "status"),
+    [
+        pytest.param((200, {"token_type": "Bearer"}), None, "token", 200, 502, id="token"),
+        pytest.param(_TOKEN_REPLY, (503, None), "eligibility", 503, 503, id="retryable"),
+        pytest.param(
+            _TOKEN_REPLY,
+            (200, {**_no_match_with([_EMPLOYER_RECORD]), "efxErrorCode": "3001"}),
+            "eligibility",
+            200,
+            502,
+            id="contradictory",
+        ),
+    ],
+)
+def test_terminal_error_log_names_the_failed_equifax_stage(
+    client: Client,
+    equifax_api: None,
+    token_reply: tuple[int, dict[str, object]],
+    lookup_reply: tuple[int, dict[str, object] | None] | None,
+    stage: str,
+    source_status: int,
+    status: int,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    lookup = Mock(return_value=lookup_reply)
+    monkeypatch.setattr(oauth, "send", Mock(return_value=token_reply))
+    monkeypatch.setattr(equifax_client, "send", lookup)
+    monkeypatch.setattr(logging.getLogger("ivaas_core"), "handlers", [caplog.handler])
+
+    response = _post(client)
+
+    assert response.status_code == status
+    assert lookup.called == (stage == "eligibility")
+    failure = _terminal_failure(caplog)
+    assert failure["ivaas.source.stage"] == stage
+    assert failure["ivaas.source.http.status_code"] == source_status
+    assert failure["http.response.status_code"] == status
+    formatter = JsonLogFormatter()
+    logs = "\n".join(formatter.format(record) for record in caplog.records)
+    for sensitive in (
+        _SSN["socialSecurityNumber"],
+        _BEARER_VALUE,
+        _CLIENT_CREDENTIAL,
+        "Example Employer",
+    ):
+        assert sensitive not in logs
+
+
+def test_open_breaker_error_log_has_no_stale_source_diagnostics(
+    client: Client,
+    equifax_api: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    lookup = Mock(return_value=(503, None))
+    monkeypatch.setattr(oauth, "send", Mock(return_value=_TOKEN_REPLY))
+    monkeypatch.setattr(equifax_client, "send", lookup)
+    monkeypatch.setattr(logging.getLogger("ivaas_core"), "handlers", [caplog.handler])
+
+    _post(client)
+    caplog.clear()
+    # The fifth Equifax failure, during the second request, opens the breaker.
+    _post(client)
+    tripping = _terminal_failure(caplog)
+    caplog.clear()
+    response = _post(client)
+    open_breaker = _terminal_failure(caplog)
+
+    assert lookup.call_count == 5
+    assert response.status_code == 503
+    assert tripping["ivaas.source.stage"] == "eligibility"
+    assert tripping["ivaas.source.http.status_code"] == 503
+    assert open_breaker["http.response.status_code"] == 503
+    assert "ivaas.source.stage" not in open_breaker
+    assert "ivaas.source.http.status_code" not in open_breaker
 
 
 def test_generated_adapter_contract(client: Client, lookup: Mock) -> None:

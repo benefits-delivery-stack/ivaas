@@ -16,7 +16,7 @@ from tenacity import (
     wait_fixed,
 )
 
-from ivaas_core.exceptions import SourceTimeout, SourceUnavailable
+from ivaas_core.exceptions import IncomeSourceError, SourceTimeout, SourceUnavailable
 
 __all__ = ["Resilience"]
 
@@ -201,6 +201,10 @@ class Resilience:
                     type(cause).__name__,
                     cause,
                 )
-            raise SourceUnavailable(
+            failure = SourceUnavailable(
                 f"income source adapter {self.name!r} circuit breaker is open"
-            ) from cause
+            )
+            if isinstance(cause, IncomeSourceError):
+                failure.source_stage = cause.source_stage
+                failure.source_http_status = cause.source_http_status
+            raise failure from cause

@@ -4,7 +4,7 @@ import json
 import logging
 from email.message import Message
 from http.client import HTTPException
-from typing import IO, override
+from typing import IO, Literal, override
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -33,7 +33,7 @@ _opener = build_opener(_NoRedirect())
 
 
 def send(
-    request: Request, *, timeout_seconds: float, description: str
+    request: Request, *, timeout_seconds: float, stage: Literal["token", "eligibility"]
 ) -> tuple[int, dict[str, object] | None]:
     """Send the request and return its status and JSON object body.
 
@@ -43,12 +43,13 @@ def send(
     Args:
         request: The prepared Equifax request.
         timeout_seconds: Limit for each socket connect and read.
-        description: Fixed name of the request, used in error messages.
+        stage: Fixed request stage used in diagnostics.
 
     Raises:
         SourceTimeout: Equifax did not answer within the timeout.
         SourceUnavailable: Equifax could not be reached, or the response could not be read.
     """
+    status: int | None = None
     try:
         try:
             # shortcut: timeout is per socket operation, use a deadline-aware client if needed.
@@ -56,9 +57,11 @@ def send(
         except HTTPError as http_error:
             response = http_error
         with response:
-            status, body = response.status, response.read()
+            status = response.status
+            body = response.read()
     except (HTTPException, OSError) as error:
         cause = error.reason if isinstance(error, URLError) else None
+        description = f"Equifax {stage} request"
         logger.warning(
             "%s failed in transport",
             description,
@@ -71,8 +74,12 @@ def send(
         )
         # Raised without the cause, whose text can name hosts or carry response data.
         if isinstance(error, TimeoutError) or isinstance(cause, TimeoutError):
-            raise SourceTimeout(f"{description} timed out.") from None
-        raise SourceUnavailable(f"{description} failed.") from None
+            raise SourceTimeout(
+                f"{description} timed out.", source_stage=stage, source_http_status=status
+            ) from None
+        raise SourceUnavailable(
+            f"{description} failed.", source_stage=stage, source_http_status=status
+        ) from None
 
     try:
         decoded = json.loads(body)

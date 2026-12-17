@@ -17,6 +17,20 @@ class IncomeSourceError(Exception):
 
     status: ClassVar[SourceStatus] = SourceStatus.ERROR
 
+    def __init__(
+        self,
+        *args: object,
+        source_stage: str | None = None,
+        source_http_status: int | None = None,
+    ) -> None:
+        """Accept a fixed stage label and vendor HTTP status for terminal logs.
+
+        The log formatter emits the stage verbatim, so use a static step name.
+        """
+        super().__init__(*args)
+        self.source_stage = source_stage
+        self.source_http_status = source_http_status
+
 
 class SourceTimeout(IncomeSourceError):
     """The datasource did not answer within the adapter's configured timeout bound."""

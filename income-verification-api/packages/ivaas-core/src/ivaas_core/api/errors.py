@@ -366,14 +366,19 @@ def register_exception_handlers(api: NinjaAPI) -> None:
                 code = ErrorCode.SOURCE_TIMEOUT
             case _:
                 code = ErrorCode.INTERNAL_ERROR
+        diagnostics: dict[LogField, object] = (
+            _unexpected_exception_diagnostics(exc)
+            if code is ErrorCode.INTERNAL_ERROR
+            else {LogField.EXCEPTION_TYPE: type(exc).__name__}
+        )
+        if exc.source_stage is not None:
+            diagnostics[LogField.SOURCE_STAGE] = exc.source_stage
+        if exc.source_http_status is not None:
+            diagnostics[LogField.SOURCE_HTTP_STATUS_CODE] = exc.source_http_status
         return _error_response(
             api,
             request,
             code,
             error_type="income_source_error",
-            exception_diagnostics=(
-                _unexpected_exception_diagnostics(exc)
-                if code is ErrorCode.INTERNAL_ERROR
-                else {LogField.EXCEPTION_TYPE: type(exc).__name__}
-            ),
+            exception_diagnostics=diagnostics,
         )

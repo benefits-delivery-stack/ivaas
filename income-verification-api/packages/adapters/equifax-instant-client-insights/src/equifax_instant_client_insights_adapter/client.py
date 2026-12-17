@@ -64,7 +64,7 @@ class EquifaxClient:
         status, body = send(
             request,
             timeout_seconds=self._lookup_timeout_seconds,
-            description="Equifax eligibility request",
+            stage="eligibility",
         )
         if status == HTTPStatus.UNAUTHORIZED:
             self._oauth.discard()
