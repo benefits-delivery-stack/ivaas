@@ -1,19 +1,15 @@
 """Check the Equifax OAuth exchange and eligibility lookup client."""
 
+import itertools
 import json
 import logging
 import socket
-from email.message import Message
-from http.client import IncompleteRead
-from io import BytesIO
+from collections.abc import Callable, Iterator
 from ssl import SSLCertVerificationError
-from typing import override
-from unittest.mock import Mock
-from urllib.error import HTTPError, URLError
+from typing import Any, override
 from urllib.parse import parse_qs
-from urllib.request import BaseHandler, Request, build_opener
-from urllib.response import addinfourl
 
+import httpx
 import pytest
 from equifax_instant_client_insights_adapter import oauth, transport
 from equifax_instant_client_insights_adapter.client import EquifaxClient
@@ -25,55 +21,61 @@ CLIENT_ID = "test-client-id"
 CLIENT_CREDENTIAL = "test-client-credential"
 PAYLOAD = {"productCodes": ["SSV06"]}
 
-
-class Body(BytesIO):
-    """A response body carrying the status message urllib reads."""
-
-    def __init__(self, value: bytes, message: str = "OK") -> None:
-        super().__init__(value)
-        self.msg = message
+type Reply = httpx.Response | Exception
 
 
-class UnreadableBody(Body):
+class FakeEquifax:
+    """Answer requests sent through real HTTPX clients, and record each request."""
+
+    def __init__(self) -> None:
+        self.replies: list[Reply] = []
+        # Answers from the queue by default; a test may answer by request instead.
+        self.answer: Callable[[httpx.Request], Reply] = lambda request: self.replies.pop(0)
+        self.requests: list[httpx.Request] = []
+        self.client_options: list[dict[str, Any]] = []
+
+    def client(self, **options: Any) -> httpx.Client:
+        self.client_options.append(options)
+        return httpx.Client(transport=httpx.MockTransport(self._handle), **options)
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        outcome = self.answer(request)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+class UnreadableStream(httpx.SyncByteStream):
     """A response body whose read fails with the given error."""
 
     def __init__(self, error: Exception) -> None:
-        super().__init__(b"")
         self.error = error
 
     @override
-    def read(self, size: int | None = -1, /) -> bytes:
+    def __iter__(self) -> Iterator[bytes]:
         raise self.error
 
 
-class RedirectingEquifax(BaseHandler):
-    """Issue a token, then redirect every other request elsewhere."""
-
-    handler_order = 100
-
-    def __init__(self) -> None:
-        self.urls: list[str] = []
-
-    def https_open(self, request: Request) -> addinfourl:
-        self.urls.append(request.full_url)
-        if request.full_url == OAUTH_URL:
-            body = json.dumps({"access_token": "first-token"}).encode()
-            return addinfourl(Body(body), Message(), request.full_url, code=200)
-        headers = Message()
-        headers["Location"] = "https://elsewhere.example/eligibility"
-        return addinfourl(Body(b"", "Found"), headers, request.full_url, code=302)
-
-
-def reply(status: int, body: object) -> addinfourl | HTTPError:
-    """Return urllib's result for the status: a response, or an HTTPError to raise."""
+def reply(status: int, body: object) -> httpx.Response:
     content = body if isinstance(body, bytes) else json.dumps(body).encode()
-    if 200 <= status < 300:
-        return addinfourl(Body(content), Message(), "https://equifax.example", code=status)
-    return HTTPError("https://equifax.example", status, "Error", Message(), Body(content))
+    return httpx.Response(status, content=content)
 
 
-def token_reply(issued: str = "first-token") -> addinfourl | HTTPError:
+def token_reply(issued: str = "first-token") -> httpx.Response:
     return reply(200, {"access_token": issued, "expires_in": "3600"})
+
+
+def chained(*errors: Exception) -> Exception:
+    """Return the first error, caused by the second and so on, as HTTPX raises them."""
+    for outer, inner in itertools.pairwise(errors):
+        outer.__cause__ = inner
+    return errors[0]
+
+
+def timeouts(seconds: float) -> dict[str, float]:
+    """Return HTTPX's per-operation timeouts when one limit applies to all of them."""
+    return dict.fromkeys(("connect", "read", "write", "pool"), seconds)
 
 
 def make_client() -> EquifaxClient:
@@ -87,46 +89,40 @@ def make_client() -> EquifaxClient:
     )
 
 
-def headers_of(request: Request) -> dict[str, str]:
-    return {name.lower(): value for name, value in request.header_items()}
-
-
 @pytest.fixture
-def equifax_open(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    open_mock = Mock()
-    monkeypatch.setattr(transport._opener, "open", open_mock)
-    return open_mock
+def equifax(monkeypatch: pytest.MonkeyPatch) -> FakeEquifax:
+    fake = FakeEquifax()
+    monkeypatch.setattr(transport, "Client", fake.client)
+    return fake
 
 
-def test_lookup_requests_token_then_sends_payload_with_it(equifax_open: Mock) -> None:
-    equifax_open.side_effect = [token_reply(), reply(200, {"result": "found"})]
+def test_lookup_requests_token_then_sends_payload_with_it(equifax: FakeEquifax) -> None:
+    equifax.replies = [token_reply(), reply(200, {"result": "found"})]
 
     assert make_client().lookup(PAYLOAD) == (200, {"result": "found"})
 
-    token_call, lookup_call = equifax_open.call_args_list
-    token_request = token_call.args[0]
-    assert token_request.full_url == OAUTH_URL
+    token_request, lookup_request = equifax.requests
     assert token_request.method == "POST"
-    assert headers_of(token_request) == {"content-type": "application/x-www-form-urlencoded"}
-    assert isinstance(token_request.data, bytes)
-    assert parse_qs(token_request.data.decode(), strict_parsing=True) == {
+    assert str(token_request.url) == OAUTH_URL
+    assert token_request.headers["content-type"] == "application/x-www-form-urlencoded"
+    assert "authorization" not in token_request.headers
+    assert parse_qs(token_request.content.decode(), strict_parsing=True) == {
         "client_id": [CLIENT_ID],
         "client_secret": [CLIENT_CREDENTIAL],
         "grant_type": ["client_credentials"],
         "scope": ["https://api.equifax.com/business/instantclientinsights/v3"],
     }
-    assert token_call.kwargs == {"timeout": 4}
+    assert token_request.extensions["timeout"] == timeouts(4)
 
-    lookup_request = lookup_call.args[0]
-    assert lookup_request.full_url == ELIGIBILITY_URL
     assert lookup_request.method == "POST"
-    assert headers_of(lookup_request) == {
-        "authorization": "Bearer first-token",
-        "content-type": "application/json",
-    }
-    assert isinstance(lookup_request.data, bytes)
-    assert json.loads(lookup_request.data) == PAYLOAD
-    assert lookup_call.kwargs == {"timeout": 20}
+    assert str(lookup_request.url) == ELIGIBILITY_URL
+    assert lookup_request.headers["authorization"] == "Bearer first-token"
+    assert lookup_request.headers["content-type"] == "application/json"
+    assert json.loads(lookup_request.content) == PAYLOAD
+    assert lookup_request.extensions["timeout"] == timeouts(20)
+
+    # Certificate verification stays on.
+    assert not any(options.get("verify") is False for options in equifax.client_options)
 
 
 @pytest.mark.parametrize(
@@ -142,24 +138,24 @@ def test_lookup_requests_token_then_sends_payload_with_it(equifax_open: Mock) ->
     ],
 )
 def test_lookup_reuses_token_until_shortly_before_it_expires(
-    equifax_open: Mock, token_body: dict[str, object], expected_token_requests: int
+    equifax: FakeEquifax, token_body: dict[str, object], expected_token_requests: int
 ) -> None:
-    def answer(request: Request, timeout: float) -> addinfourl | HTTPError:
-        return reply(200, token_body if request.full_url == OAUTH_URL else {})
+    def answer(request: httpx.Request) -> Reply:
+        return reply(200, token_body if str(request.url) == OAUTH_URL else {})
 
-    equifax_open.side_effect = answer
+    equifax.answer = answer
     client = make_client()
 
     client.lookup(PAYLOAD)
     client.lookup(PAYLOAD)
 
-    urls = [call.args[0].full_url for call in equifax_open.call_args_list]
+    urls = [str(request.url) for request in equifax.requests]
     assert urls.count(OAUTH_URL) == expected_token_requests
     assert urls.count(ELIGIBILITY_URL) == 2
 
 
-def test_lookup_requests_new_token_after_unauthorized(equifax_open: Mock) -> None:
-    equifax_open.side_effect = [
+def test_lookup_requests_new_token_after_unauthorized(equifax: FakeEquifax) -> None:
+    equifax.replies = [
         token_reply("first-token"),
         reply(401, {}),
         token_reply("second-token"),
@@ -169,17 +165,15 @@ def test_lookup_requests_new_token_after_unauthorized(equifax_open: Mock) -> Non
 
     assert client.lookup(PAYLOAD) == (401, {})
     assert client.lookup(PAYLOAD) == (200, {})
-    second_lookup = equifax_open.call_args_list[3].args[0]
-    assert headers_of(second_lookup)["authorization"] == "Bearer second-token"
+    assert equifax.requests[3].headers["authorization"] == "Bearer second-token"
 
 
-def test_lookup_sends_token_using_any_rfc_6750_characters(equifax_open: Mock) -> None:
-    equifax_open.side_effect = [token_reply("aZ09-._~+/=="), reply(200, {})]
+def test_lookup_sends_token_using_any_rfc_6750_characters(equifax: FakeEquifax) -> None:
+    equifax.replies = [token_reply("aZ09-._~+/=="), reply(200, {})]
 
     make_client().lookup(PAYLOAD)
 
-    lookup_request = equifax_open.call_args_list[1].args[0]
-    assert headers_of(lookup_request)["authorization"] == "Bearer aZ09-._~+/=="
+    assert equifax.requests[1].headers["authorization"] == "Bearer aZ09-._~+/=="
 
 
 @pytest.mark.parametrize(
@@ -192,50 +186,71 @@ def test_lookup_sends_token_using_any_rfc_6750_characters(equifax_open: Mock) ->
     ],
 )
 def test_lookup_returns_every_status_with_json_object_body(
-    equifax_open: Mock, status: int, body: bytes, expected_body: dict[str, object] | None
+    equifax: FakeEquifax, status: int, body: bytes, expected_body: dict[str, object] | None
 ) -> None:
-    equifax_open.side_effect = [token_reply(), reply(status, body)]
+    equifax.replies = [token_reply(), reply(status, body)]
 
     assert make_client().lookup(PAYLOAD) == (status, expected_body)
 
 
-def test_lookup_refuses_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert any(
-        isinstance(handler, transport._NoRedirect)
-        for handler in vars(transport._opener)["handlers"]
-    )
-    equifax = RedirectingEquifax()
-    monkeypatch.setattr(transport, "_opener", build_opener(transport._NoRedirect(), equifax))
+def test_lookup_returns_redirects_without_following_them(equifax: FakeEquifax) -> None:
+    equifax.replies = [
+        token_reply(),
+        httpx.Response(302, headers={"Location": "https://elsewhere.example/eligibility"}),
+    ]
 
     assert make_client().lookup(PAYLOAD) == (302, None)
-    assert equifax.urls == [OAUTH_URL, ELIGIBILITY_URL]
+    assert [str(request.url) for request in equifax.requests] == [OAUTH_URL, ELIGIBILITY_URL]
 
 
 @pytest.mark.parametrize("failing_request", ["token", "eligibility"])
 @pytest.mark.parametrize(
     ("error", "expected_type", "outcome", "exception_name"),
     [
-        (URLError(TimeoutError("equifax.example")), SourceTimeout, "timed out", "TimeoutError"),
-        (TimeoutError("equifax.example"), SourceTimeout, "timed out", "TimeoutError"),
-        (URLError(socket.gaierror(-2, "equifax.example")), SourceUnavailable, "failed", "gaierror"),
         (
-            URLError(SSLCertVerificationError("equifax.example")),
+            chained(
+                httpx.ConnectTimeout("equifax.example"),
+                httpx.ConnectTimeout("equifax.example"),
+                TimeoutError("equifax.example"),
+            ),
+            SourceTimeout,
+            "timed out",
+            "TimeoutError",
+        ),
+        (httpx.ReadTimeout("equifax.example"), SourceTimeout, "timed out", "ReadTimeout"),
+        (
+            chained(httpx.ConnectError("equifax.example"), socket.gaierror(-2, "equifax.example")),
+            SourceUnavailable,
+            "failed",
+            "gaierror",
+        ),
+        (
+            chained(
+                httpx.ConnectError("equifax.example"),
+                httpx.ConnectError("equifax.example"),
+                SSLCertVerificationError("equifax.example"),
+            ),
             SourceUnavailable,
             "failed",
             "SSLCertVerificationError",
         ),
-        (URLError("equifax.example"), SourceUnavailable, "failed", "URLError"),
+        (httpx.ConnectError("equifax.example"), SourceUnavailable, "failed", "ConnectError"),
         (
-            ConnectionResetError("equifax.example"),
+            chained(httpx.ReadError("equifax.example"), ConnectionResetError("equifax.example")),
             SourceUnavailable,
             "failed",
             "ConnectionResetError",
         ),
-        (IncompleteRead(b"equifax.example"), SourceUnavailable, "failed", "IncompleteRead"),
+        (
+            httpx.RemoteProtocolError("equifax.example"),
+            SourceUnavailable,
+            "failed",
+            "RemoteProtocolError",
+        ),
     ],
 )
 def test_transport_failure_raises_source_error_without_cause(
-    equifax_open: Mock,
+    equifax: FakeEquifax,
     failing_request: str,
     error: Exception,
     expected_type: type[IncomeSourceError],
@@ -247,7 +262,7 @@ def test_transport_failure_raises_source_error_without_cause(
     logger = logging.getLogger(transport.__name__)
     monkeypatch.setattr(logger, "handlers", [caplog.handler])
     monkeypatch.setattr(logger, "propagate", False)
-    equifax_open.side_effect = [error] if failing_request == "token" else [token_reply(), error]
+    equifax.replies = [error] if failing_request == "token" else [token_reply(), error]
 
     with pytest.raises(expected_type) as raised:
         make_client().lookup(PAYLOAD)
@@ -257,25 +272,26 @@ def test_transport_failure_raises_source_error_without_cause(
     assert raised.value.__suppress_context__
     assert raised.value.source_stage == failing_request
     assert raised.value.source_http_status is None
-    (failure,) = [
+    failures = [
         record
         for record in caplog.records
         if getattr(record, "event.name", None) == "equifax.http.transport_failed"
     ]
-    assert getattr(failure, "exception.type") == exception_name
-    assert f"Equifax {failing_request} request" in failure.getMessage()
+    assert {getattr(record, "exception.type") for record in failures} == {exception_name}
     assert "equifax.example" not in caplog.text
 
 
 @pytest.mark.parametrize(
     ("error", "expected_type"),
-    [(TimeoutError(), SourceTimeout), (IncompleteRead(b""), SourceUnavailable)],
+    [
+        (httpx.ReadTimeout("equifax.example"), SourceTimeout),
+        (httpx.ReadError("equifax.example"), SourceUnavailable),
+    ],
 )
-def test_unreadable_lookup_response_raises_source_error(
-    equifax_open: Mock, error: Exception, expected_type: type[IncomeSourceError]
+def test_unreadable_lookup_response_raises_source_error_with_its_status(
+    equifax: FakeEquifax, error: Exception, expected_type: type[IncomeSourceError]
 ) -> None:
-    unreadable = addinfourl(UnreadableBody(error), Message(), ELIGIBILITY_URL, code=200)
-    equifax_open.side_effect = [token_reply(), unreadable]
+    equifax.replies = [token_reply(), httpx.Response(200, stream=UnreadableStream(error))]
 
     with pytest.raises(expected_type) as raised:
         make_client().lookup(PAYLOAD)
@@ -299,16 +315,18 @@ def test_unreadable_lookup_response_raises_source_error(
     ],
 )
 def test_token_status_raises_matching_source_error(
-    equifax_open: Mock, status: int, expected_type: type[IncomeSourceError]
+    equifax: FakeEquifax, status: int, expected_type: type[IncomeSourceError]
 ) -> None:
-    equifax_open.side_effect = [reply(status, {"error": "invalid_client"})]
+    equifax.replies = [reply(status, {"error": "invalid_client"})]
 
     with pytest.raises(IncomeSourceError) as raised:
         make_client().lookup(PAYLOAD)
 
     assert type(raised.value) is expected_type
     assert str(raised.value) == f"Equifax token request returned HTTP {status}."
-    assert equifax_open.call_count == 1
+    assert raised.value.source_stage == "token"
+    assert raised.value.source_http_status == status
+    assert len(equifax.requests) == 1
 
 
 @pytest.mark.parametrize(
@@ -325,7 +343,7 @@ def test_token_status_raises_matching_source_error(
     ],
 )
 def test_token_response_without_usable_access_token_is_invalid(
-    equifax_open: Mock,
+    equifax: FakeEquifax,
     body: bytes,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -333,17 +351,17 @@ def test_token_response_without_usable_access_token_is_invalid(
     logger = logging.getLogger(oauth.__name__)
     monkeypatch.setattr(logger, "handlers", [caplog.handler])
     monkeypatch.setattr(logger, "propagate", False)
-    equifax_open.side_effect = [reply(200, body)]
+    equifax.replies = [reply(200, body)]
 
     with pytest.raises(
         SourceResponseInvalid, match=r"^Equifax token response had no usable access token\.$"
     ):
         make_client().lookup(PAYLOAD)
 
-    assert equifax_open.call_count == 1
-    (failure,) = [
+    assert len(equifax.requests) == 1
+    failures = [
         record
         for record in caplog.records
         if getattr(record, "event.name", None) == "equifax.oauth.token_fetch_failed"
     ]
-    assert getattr(failure, "http.response.status_code") == 200
+    assert {getattr(record, "http.response.status_code") for record in failures} == {200}

@@ -4,7 +4,6 @@ import logging
 import re
 import time
 from urllib.parse import urlencode
-from urllib.request import Request
 
 from ivaas_core import SourceResponseInvalid
 
@@ -63,19 +62,14 @@ class EquifaxOAuth:
             )
             return cached[0]
 
-        # Safe for S310: startup validation accepts only HTTPS URLs, and redirects are refused.
-        request = Request(  # noqa: S310
-            self._token_url,
-            data=self._form,
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-            method="POST",
-        )
         logger.info(
             "Fetching Equifax access token",
             extra={"event.name": "equifax.oauth.token_fetch_started"},
         )
         status, body = send(
-            request,
+            self._token_url,
+            content=self._form,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
             timeout_seconds=self._timeout_seconds,
             stage="token",
         )

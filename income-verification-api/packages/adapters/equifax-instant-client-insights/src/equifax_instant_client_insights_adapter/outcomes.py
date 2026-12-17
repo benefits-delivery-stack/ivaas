@@ -90,7 +90,7 @@ def eligibility_result(
             and section.get("statusSeverity") != "ERROR"
         ):
             income = project_income(body)
-            logger.info(
+            logger.warning(
                 "Accepted Equifax Sandbox employer records with no-match code 3001",
                 extra={"event.name": "equifax.eligibility.sandbox_records_used"},
             )

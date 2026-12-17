@@ -4,7 +4,6 @@ import json
 import logging
 from collections.abc import Mapping
 from http import HTTPStatus
-from urllib.request import Request
 
 from equifax_instant_client_insights_adapter.oauth import EquifaxOAuth
 from equifax_instant_client_insights_adapter.transport import send
@@ -50,19 +49,14 @@ class EquifaxClient:
             IncomeSourceError: Equifax rejected the token request.
         """
         token = self._oauth.access_token()
-        # Safe for S310: startup validation accepts only HTTPS URLs, and redirects are refused.
-        request = Request(  # noqa: S310
-            self._eligibility_url,
-            data=json.dumps(payload).encode(),
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-            method="POST",
-        )
         logger.info(
             "Sending Equifax eligibility request",
             extra={"event.name": "equifax.eligibility.request_started"},
         )
         status, body = send(
-            request,
+            self._eligibility_url,
+            content=json.dumps(payload).encode(),
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
             timeout_seconds=self._lookup_timeout_seconds,
             stage="eligibility",
         )
