@@ -56,17 +56,20 @@ config = cast(Mapping[str, str], settings.ADAPTERS["dpw_vmi_adapter"]["config"])
 class InvitationResponse(Schema):
     """DPW's invitation link response with IVaaS's tracking identifier."""
 
-    url: str
+    tokenized_url: str
     expiration_date: str
     language: str
     verification_id: UUID = Field(description="IVaaS identifier for this invitation link.")
 
 
 class InvitationRequest(Schema):
-    """Accept attributes configured for the authenticated program."""
+    """Accept program attributes for DPW to validate."""
 
     custom_attributes: dict[str, str | None] = Field(
-        description="Program attributes configured as required or optional for this program."
+        description=(
+            "Program attributes forwarded to DPW. IVaaS adds program_id, "
+            "correlation_id, and verification_id."
+        )
     )
 
 
@@ -190,7 +193,18 @@ def _routing_error(request: HttpRequest, *, field: str, status: int) -> HttpResp
 def _report_program(
     request: HttpRequest, body: dict[str, object], configuration: DpwVmiAdapterConfig
 ) -> DpwVmiProgram | HttpResponse:
+    authenticated_programs = cast(frozenset[str], request.auth)  # type: ignore[attr-defined]
+    legacy_program_id = configuration.legacy_webhook_program_id
     client_information = body.get("client_information")
+    if (
+        legacy_program_id is not None
+        and authenticated_programs == frozenset({legacy_program_id})
+        and (
+            client_information is None
+            or (isinstance(client_information, dict) and "program_id" not in client_information)
+        )
+    ):
+        return configuration.programs_by_id[legacy_program_id]
     if not isinstance(client_information, dict):
         return _validation_error(request, "client_information", "Must be a JSON object.")
     program_id = client_information.get("program_id")
@@ -199,6 +213,16 @@ def _report_program(
         return _validation_error(
             request, CLIENT_INFORMATION_PROGRAM_ID_FIELD, "Must be a non-empty string."
         )
+    program = configuration.programs_by_id.get(program_id)
+    if program is None:
+        return _routing_error(request, field=CLIENT_INFORMATION_PROGRAM_ID_FIELD, status=422)
+    if program_id not in authenticated_programs:
+        return _routing_error(request, field=CLIENT_INFORMATION_PROGRAM_ID_FIELD, status=422)
+    if (
+        authenticated_programs == frozenset({program_id})
+        and program_id == configuration.legacy_webhook_program_id
+    ):
+        return program
     if not isinstance(verification_id, str):
         return _validation_error(
             request, CLIENT_INFORMATION_VERIFICATION_ID_FIELD, "Must be a UUID."
@@ -209,9 +233,6 @@ def _report_program(
         return _validation_error(
             request, CLIENT_INFORMATION_VERIFICATION_ID_FIELD, "Must be a UUID."
         )
-    program = configuration.programs_by_id.get(program_id)
-    if program is None:
-        return _routing_error(request, field=CLIENT_INFORMATION_PROGRAM_ID_FIELD, status=422)
     metadata = cast(dict[str, object], body["report_metadata"])
     try:
         accepted = record_report_program(
@@ -363,14 +384,28 @@ def _handle_transmission_complete(
     webhook_request_id: str,
 ) -> HttpResponse:
     configuration = cast(DpwVmiAdapterConfig, apps.get_app_config("dpw_vmi_adapter"))
+    authenticated_programs = cast(frozenset[str], request.auth)  # type: ignore[attr-defined]
+    legacy_program_id = configuration.legacy_webhook_program_id
+    if legacy_program_id is not None and authenticated_programs == frozenset({legacy_program_id}):
+        legacy_program = configuration.programs_by_id[legacy_program_id]
+        return _forward_to_program(
+            request, program=legacy_program, webhook_request_id=webhook_request_id
+        )
+    # DPW transmits reports and files in separate jobs, so completion can arrive before
+    # the report creates this code-to-program mapping. A 503 requests a retry, but
+    # delivery still depends on the report arriving before DPW exhausts its retries.
     try:
         program_id = program_for_confirmation_code(cast(str, body["confirmation_code"]))
     except DjangoDatabaseError:
         logger.exception("Failed to read DPW VMI report routing.")
         return _empty_response(status=503)
-    program = configuration.programs_by_id.get(program_id) if program_id is not None else None
+    if program_id is None:
+        return _routing_error(request, field="confirmation_code", status=503)
+    program = configuration.programs_by_id.get(program_id)
     if program is None:
         return _routing_error(request, field="confirmation_code", status=503)
+    if program_id not in authenticated_programs:
+        return _routing_error(request, field="confirmation_code", status=422)
     if not program.managed_vmi_file_delivery_enabled:
         return _forward_to_program(request, program=program, webhook_request_id=webhook_request_id)
     return _handle_managed_transmission_complete(
@@ -477,13 +512,10 @@ def create_invitation(
     if program is None or not program.invitations_enabled:
         raise HttpError(403, "Program is not enabled for DPW VMI invitations.")
 
-    # Validate caller attributes against this program's allowlist and required fields.
+    # Caller-provided values cannot override identifiers IVaaS uses to route later reports.
     supplied = payload.custom_attributes
-    rules = program.invitation_custom_attributes
-    if supplied.keys() - rules.keys() or any(
-        is_required and not supplied.get(name) for name, is_required in rules.items()
-    ):
-        raise HttpError(400, "Invalid invitation custom attributes.")
+    if supplied.keys() & {"program_id", "correlation_id", "verification_id"}:
+        raise HttpError(400, "Invitation custom attributes contain a reserved name.")
 
     # Extend the caller's attributes with the IVaaS-owned identifiers to route later reports.
     verification_id = uuid4()
@@ -510,9 +542,7 @@ def create_invitation(
             timeout_seconds=configuration.invitation_timeout_seconds,
         )
     except InvitationError as error:
-        client_status = (
-            500 if error.status_code == 401 else 503 if error.status_code == 503 else 502
-        )
+        client_status = {400: 400, 401: 500, 503: 503}.get(error.status_code, 502)
         logger.error(
             "DPW VMI invitation request failed with status %s.",
             error.status_code,

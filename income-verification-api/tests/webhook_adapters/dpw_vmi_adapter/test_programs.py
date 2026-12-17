@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from importlib import import_module
+from typing import cast
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
@@ -17,7 +18,7 @@ ADAPTERS = {
         "enabled": True,
         "config": {
             "webhook_path": "/dpw-vmi/v1/income-report",
-            "webhook_api_key": "dpw-vmi-test-key",
+            "legacy_webhook_program_id": "test-program",
             "webhook_timestamp_max_age_seconds": 300,
             "program_timeout_seconds": 10,
         },
@@ -34,6 +35,7 @@ def program_configuration(
         "dpw_vmi": {
             "webhook_url": webhook_url,
             "webhook_signing_key": webhook_signing_key,
+            "webhook_api_key": "dpw-vmi-test-key",
             "managed_vmi_file_delivery_enabled": managed_vmi_file_delivery_enabled,
             "s3_destination_bucket": "destination-bucket",
             "s3_destination_region": "us-east-1",
@@ -124,40 +126,6 @@ def test_configured_programs_requires_boolean_invitations_flag(value: object) ->
 
 
 @pytest.mark.parametrize(
-    "value",
-    [
-        None,
-        {},
-        [{"name": "", "isRequired": True}],
-        [{"name": "program_id", "isRequired": True}],
-        [{"name": "correlation_id", "isRequired": False}],
-        [{"name": "verification_id", "isRequired": True}],
-        [{"name": "application_id", "isRequired": "required"}],
-        [{"name": "application_id"}],
-        [{"name": "application_id", "required": True}],
-        [{"name": "application_id", "isRequired": True, "unused": 1}],
-        [
-            {"name": "application_id", "isRequired": True},
-            {"name": "application_id", "isRequired": False},
-        ],
-    ],
-)
-def test_invitation_attribute_rules_reject_invalid_configuration(value: object) -> None:
-    configuration = dict(program_configuration()["dpw_vmi"])
-    configuration.update(
-        invitations_enabled=True,
-        invitation_base_url="https://dpw.example",
-        invitation_api_key="test-key",
-        invitation_custom_attributes=value,
-    )
-    with (
-        override_settings(PROGRAMS={PROGRAM_ID: {"dpw_vmi": configuration}}),
-        pytest.raises(ImproperlyConfigured, match="invitation_custom_attributes"),
-    ):
-        configured_programs()
-
-
-@pytest.mark.parametrize(
     "name", ["s3_destination_bucket", "s3_destination_region", "s3_destination_prefix"]
 )
 def test_managed_program_requires_destination_configuration(name: str) -> None:
@@ -199,7 +167,6 @@ def test_configured_programs_returns_all_enrolled_programs() -> None:
                 "invitations_enabled": True,
                 "invitation_base_url": "https://first-dpw.example",
                 "invitation_api_key": "first-dpw-key",
-                "invitation_custom_attributes": [{"name": "application_id", "isRequired": True}],
             }
         },
         "second-program": {
@@ -210,7 +177,6 @@ def test_configured_programs_returns_all_enrolled_programs() -> None:
                 "invitations_enabled": True,
                 "invitation_base_url": "https://second-dpw.example",
                 "invitation_api_key": "second-dpw-key",
-                "invitation_custom_attributes": [{"name": "case_number", "isRequired": True}],
             }
         },
         "other-program": {},
@@ -224,11 +190,11 @@ def test_configured_programs_returns_all_enrolled_programs() -> None:
             program_id=PROGRAM_ID,
             webhook_url=WEBHOOK_URL,
             webhook_signing_key=WEBHOOK_SIGNING_KEY,
+            webhook_api_key="dpw-vmi-test-key",
             managed_vmi_file_delivery_enabled=False,
             invitations_enabled=True,
             invitation_base_url="https://first-dpw.example",
             invitation_api_key="first-dpw-key",
-            invitation_custom_attributes={"application_id": True},
             s3_destination_bucket="destination-bucket",
             s3_destination_region="us-east-1",
             s3_destination_prefix="VMI_",
@@ -237,11 +203,11 @@ def test_configured_programs_returns_all_enrolled_programs() -> None:
             program_id="second-program",
             webhook_url="https://second.example/webhook",
             webhook_signing_key="second-webhook-signing-key",
+            webhook_api_key="dpw-vmi-test-key",
             managed_vmi_file_delivery_enabled=False,
             invitations_enabled=True,
             invitation_base_url="https://second-dpw.example",
             invitation_api_key="second-dpw-key",
-            invitation_custom_attributes={"case_number": True},
             s3_destination_bucket="destination-bucket",
             s3_destination_region="us-east-1",
             s3_destination_prefix="VMI_",
@@ -274,10 +240,37 @@ def test_app_ready_accepts_two_programs() -> None:
     app_config = DpwVmiAdapterConfig("dpw_vmi_adapter", app_module)
     with override_settings(
         PROGRAMS={
-            "first-program": program_configuration(),
-            "second-program": program_configuration(),
+            "first-program": {"dpw_vmi": program_configuration()["dpw_vmi"]},
+            "second-program": {
+                "dpw_vmi": {
+                    **program_configuration()["dpw_vmi"],
+                    "invitations_enabled": True,
+                    "invitation_base_url": "https://dpw.example",
+                    "invitation_api_key": "second-key",
+                    "webhook_api_key": "second-webhook-key",
+                }
+            },
         },
-        ADAPTERS=ADAPTERS,
+        ADAPTERS={
+            "dpw_vmi_adapter": {
+                **ADAPTERS["dpw_vmi_adapter"],
+                "config": {
+                    **cast(dict[str, object], ADAPTERS["dpw_vmi_adapter"]["config"]),
+                    "legacy_webhook_program_id": "first-program",
+                },
+            }
+        },
     ):
         app_config.ready()
     assert set(app_config.programs_by_id) == {"first-program", "second-program"}
+
+
+@pytest.mark.parametrize("value", [None, "", 123, False])
+def test_program_webhook_api_key_must_be_nonempty_string(value: object) -> None:
+    configuration = dict(program_configuration()["dpw_vmi"])
+    configuration["webhook_api_key"] = value
+    with (
+        override_settings(PROGRAMS={PROGRAM_ID: {"dpw_vmi": configuration}}),
+        pytest.raises(ImproperlyConfigured, match=r"webhook_api_key.*non-empty string"),
+    ):
+        configured_programs()

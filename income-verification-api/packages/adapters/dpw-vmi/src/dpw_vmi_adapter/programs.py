@@ -16,6 +16,7 @@ class DpwVmiProgram:
         program_id: Stable IVaaS program identifier.
         webhook_url: Configured destination for forwarded VMI webhooks.
         webhook_signing_key: Secret used to sign forwarded webhook bodies.
+        webhook_api_key: DPW signing key for inbound webhooks.
         invitations_enabled: Whether this program may create DPW VMI invitations.
         invitation_base_url: DPW API base URL for this program.
         invitation_api_key: IVaaS-held DPW API key for this program.
@@ -29,10 +30,10 @@ class DpwVmiProgram:
     webhook_url: str
     webhook_signing_key: str
     managed_vmi_file_delivery_enabled: bool
+    webhook_api_key: str = field(repr=False)
     invitations_enabled: bool = False
     invitation_base_url: str = ""
     invitation_api_key: str = field(default="", repr=False)
-    invitation_custom_attributes: Mapping[str, bool] = field(default_factory=dict)
     s3_destination_bucket: str = ""
     s3_destination_region: str = ""
     s3_destination_prefix: str = ""
@@ -56,6 +57,9 @@ def configured_programs() -> tuple[DpwVmiProgram, ...]:
                 webhook_signing_key=_validated_webhook_signing_key(
                     program_id, configuration.get("webhook_signing_key")
                 ),
+                webhook_api_key=_validated_webhook_api_key(
+                    program_id, configuration.get("webhook_api_key")
+                ),
                 managed_vmi_file_delivery_enabled=_validated_managed_delivery_enabled(
                     program_id, configuration.get("managed_vmi_file_delivery_enabled")
                 ),
@@ -68,11 +72,6 @@ def configured_programs() -> tuple[DpwVmiProgram, ...]:
                 invitation_api_key=_validated_invitation_api_key(
                     program_id,
                     configuration.get("invitation_api_key"),
-                    enabled=invitations_enabled,
-                ),
-                invitation_custom_attributes=_validated_invitation_custom_attributes(
-                    program_id,
-                    configuration.get("invitation_custom_attributes"),
                     enabled=invitations_enabled,
                 ),
                 s3_destination_bucket=_managed_setting(
@@ -102,6 +101,14 @@ def _validated_webhook_signing_key(program_id: str, value: object) -> str:
         raise ImproperlyConfigured(
             f"PROGRAMS[{program_id!r}]['dpw_vmi']"
             "['webhook_signing_key'] must be a non-empty string."
+        )
+    return value
+
+
+def _validated_webhook_api_key(program_id: str, value: object) -> str:
+    if not isinstance(value, str) or not value:
+        raise ImproperlyConfigured(
+            f"PROGRAMS[{program_id!r}]['dpw_vmi']['webhook_api_key'] must be a non-empty string."
         )
     return value
 
@@ -159,40 +166,6 @@ def _validated_invitation_api_key(program_id: str, value: object, *, enabled: bo
             f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_api_key'] must be configured."
         )
     return value
-
-
-def _validated_invitation_custom_attributes(
-    program_id: str, value: object, *, enabled: bool
-) -> Mapping[str, bool]:
-    if not enabled:
-        return {}
-    reserved = {"program_id", "correlation_id", "verification_id"}
-    rules: dict[str, bool] = {}
-    if not isinstance(value, list):
-        raise ImproperlyConfigured(
-            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_custom_attributes'] "
-            "must be a list of attribute rules."
-        )
-    for rule in value:
-        if not isinstance(rule, Mapping) or set(rule) != {"name", "isRequired"}:
-            raise ImproperlyConfigured(
-                f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_custom_attributes'] "
-                "entries must have a name and isRequired boolean."
-            )
-        name, is_required = rule["name"], rule["isRequired"]
-        if (
-            not isinstance(name, str)
-            or not name
-            or name in reserved
-            or name in rules
-            or not isinstance(is_required, bool)
-        ):
-            raise ImproperlyConfigured(
-                f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_custom_attributes'] "
-                "has an invalid or duplicate attribute rule."
-            )
-        rules[name] = is_required
-    return rules
 
 
 def _managed_setting(program_id: str, configuration: Mapping[str, object], name: str) -> str:

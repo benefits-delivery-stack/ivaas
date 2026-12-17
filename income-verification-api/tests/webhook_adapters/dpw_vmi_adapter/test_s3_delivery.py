@@ -22,6 +22,7 @@ PROGRAM = DpwVmiProgram(
     program_id="test-program",
     webhook_url="https://program.example/webhook",
     webhook_signing_key="test-key",
+    webhook_api_key="inbound-test-key",
     managed_vmi_file_delivery_enabled=True,
     s3_destination_bucket="destination-bucket",
     s3_destination_region="us-east-1",

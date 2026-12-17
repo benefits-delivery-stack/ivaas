@@ -50,15 +50,10 @@ PROGRAMS: Mapping[str, Mapping[str, Mapping[str, object]]] = {
         "dpw_vmi": {
             "webhook_url": env("COBEES_VMI_WEBHOOK_URL", default=None),
             "webhook_signing_key": env("COBEES_VMI_WEBHOOK_SIGNING_KEY", default=None),
+            "webhook_api_key": env("COBEES_VMI_WEBHOOK_API_KEY", default=None),
             "invitations_enabled": env.bool("COBEES_VMI_INVITATIONS_ENABLED", default=False),
             "invitation_base_url": env.str("COBEES_VMI_INVITATION_BASE_URL", default=""),
             "invitation_api_key": env.str("COBEES_VMI_INVITATION_API_KEY", default=""),
-            "invitation_custom_attributes": [
-                {"name": "application_id", "isRequired": True},
-                {"name": "case_number", "isRequired": False},
-                {"name": "county_id", "isRequired": False},
-                {"name": "peak_tracking_number", "isRequired": False},
-            ],
             "managed_vmi_file_delivery_enabled": env.bool(
                 "COBEES_VMI_MANAGED_FILE_DELIVERY_ENABLED", default=False
             ),
@@ -201,7 +196,9 @@ ADAPTERS: Mapping[str, Mapping[str, object]] = {
         "enabled": env.bool("DPW_VMI_ADAPTER_ENABLED", default=True),
         "config": {
             "webhook_path": env.str("DPW_VMI_WEBHOOK_PATH", default="/dpw-vmi/v1/income-report"),
-            "webhook_api_key": env.str("DPW_VMI_WEBHOOK_API_KEY", default=""),
+            # A configured program ID selects legacy routing; clear it for the invitation cutover.
+            "legacy_webhook_program_id": env.str("DPW_VMI_LEGACY_WEBHOOK_PROGRAM_ID", default="")
+            or None,
             "invitation_timeout_seconds": env.int("DPW_VMI_INVITATION_TIMEOUT_SECONDS", default=10),
             "webhook_timestamp_max_age_seconds": env.int(
                 "DPW_VMI_WEBHOOK_TIMESTAMP_MAX_AGE_SECONDS", default=300

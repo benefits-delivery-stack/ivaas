@@ -10,7 +10,7 @@ Public webhook adapter for Digital Public Works Verify My Income (VMI).
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | `enabled`                           | Whether or not the adapter is enabled                                                                 | Boolean, e.g. `True`                                   |
 | `webhook_path`                      | The URL where the adapter expects to reveive webhook events                                           | URL path string, e.g. `/dpw-vmi/v1/income-report`      |
-| `webhook_api_key`                   | The API key the adapter uses to verify the signature of incoming webhook events                       | Non-empty string                                       |
+| `legacy_webhook_program_id`         | Temporary flag for webhook-only pilot routing                                                    | Program ID or empty string                              |
 | `invitation_timeout_seconds`        | Maximum time to wait for DPW's invitation API                                                         | Positive integer, default `10`                         |
 | `webhook_timestamp_max_age_seconds` | The maximum allowed age for a webhook event                                                           | Positive integer, e.g. `300`                           |
 | `program_timeout_seconds`           | The maximum time IVaaS will wait for a program's response to a forwarded webhook                      | Positive integer, e.g. `30`                            |
@@ -23,6 +23,7 @@ Public webhook adapter for Digital Public Works Verify My Income (VMI).
 | Field                               | Description                                                                                               | Type / expected value                                                                                  |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `webhook_url`                       | The URL where the program expects to receive webhook events                                               | HTTPS URL, e.g. `https://program.example/vmi-webhooks`; HTTP allowed when Django debug mode is enabled |
+| `webhook_api_key`                   | DPW key used to verify incoming webhook signatures for this program                                       | Non-empty string                                                                                       |
 | `webhook_signing_key`               | The key used to sign webhook events sent from IVaaS to the program                                        | Non-empty string                                                                                       |
 | `invitations_enabled`               | Whether this program may create DPW invitation links through IVaaS                                        | Boolean, default `False`                                                                               |
 | `invitation_base_url`               | DPW API base URL for this program                                                                         | HTTPS URL when invitations are enabled                                                                 |
@@ -34,6 +35,9 @@ Public webhook adapter for Digital Public Works Verify My Income (VMI).
 
 The adapter settings use `DPW_VMI_S3_INBOX_PREFIX`, `DPW_VMI_S3_INBOX_BUCKET`, and
 `DPW_VMI_S3_ENDPOINT_URL`.
+
+Set `DPW_VMI_LEGACY_WEBHOOK_PROGRAM_ID` to the pilot program ID for webhook-only routing.
+Clear it when moving that program to full integration; this flag can be removed after the pilot.
 
 With managed delivery enabled, IVaaS acknowledges a valid `TransmissionComplete` after storing a
 delivery row. A separate worker copies the file to the program bucket under the same object key,
@@ -55,9 +59,10 @@ See the [data flow](docs/data-flow.md) for the planned integration.
 For each enabled program, configure its DPW API base URL and IVaaS-held API key.
 `DPW_VMI_INVITATION_TIMEOUT_SECONDS` defaults to `10`.
 
-The request must contain a JSON `custom_attributes` object. IVaaS forwards the
-original request body to DPW without adding attributes and returns DPW's successful
-invitation JSON unchanged with status `201`.
+The request must include a valid `Correlation-Id` header and a JSON `custom_attributes` object.
+IVaaS forwards program attributes and adds `program_id`, `correlation_id`, and a generated
+`verification_id`; callers cannot supply these three fields. A `201` response includes DPW's
+`tokenized_url` and the IVaaS `verification_id`.
 
 ## Webhook signing key
 
@@ -71,7 +76,8 @@ DPW uses this shared secret to sign webhook requests; under webhook contract
 2, the key itself is not sent in `X-VMI-API-Key`. The separate invitation API
 key is issued by DPW to IVaaS.
 
-Set `DPW_VMI_WEBHOOK_API_KEY` in `.envs/.local/.secrets` when the adapter is enabled.
+Set each program's `webhook_api_key` when the adapter is enabled. The CoBEES setting reads
+`COBEES_VMI_WEBHOOK_API_KEY`; programs do not use this key to call IVaaS.
 IVaaS checks the lowercase hex HMAC-SHA512 of `<X-VMI-Timestamp>:<raw body>`
 before processing a webhook. `DPW_VMI_WEBHOOK_TIMESTAMP_MAX_AGE_SECONDS` sets
 how old a timestamp may be (default 300 seconds; must be positive). Timestamps
@@ -106,17 +112,15 @@ aws configure set endpoint_url http://localhost:4566 --profile ivaas-local
 
 ## Testing
 
-To smoke test the vmi-adapter locally, incoming webhook events can be simulated, which can be passed to a [mock receiver](./scripts/mock_webhook_receiver.py).
+To smoke test legacy webhook forwarding locally, send the sample events to a [mock receiver](./scripts/mock_webhook_receiver.py).
 
 1. Run `make migrate`, then `make fakecloud-up vmi-webhook-listener-mock`.
 2. Start the API with `make run` in another terminal.
-3. Upload the file named by the sample event:
-   `make vmi-s3-upload OBJECT_KEY=VMI_00012345_20260513_ConfLALDH00100001.tar.gz`.
-4. Run `make vmi-transmission-complete` to store the delivery, then
-   `make vmi-process-deliveries` to copy the file and forward the webhook.
-5. Check for file and webhook success events in the worker logs, and inspect the receiver with
+3. Set `WEBHOOK_API_KEY` to the configured CoBEES inbound key, then run
+   `make vmi-webhook-events`.
+4. Inspect the receiver with
    `docker compose logs --tail=20 program-webhook-mock`.
 
-For another run, use a new `confirmation_code` and matching `uri`/upload key in a copy of
-[`transmission-complete.json`](scripts/transmission-complete.json). Reposting the unchanged sample
-is treated as a duplicate and creates no new worker work.
+For managed delivery, run `make test-vmi-integration` against FakeCloud. A manual
+`TransmissionComplete` test also needs a preceding invitation and report with the same
+confirmation code, plus the matching file in the IVaaS S3 inbox.
