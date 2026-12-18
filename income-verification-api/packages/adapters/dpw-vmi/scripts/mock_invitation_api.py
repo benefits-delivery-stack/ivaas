@@ -18,7 +18,7 @@ _API_KEY = os.environ["MOCK_DPW_INVITATION_API_KEY"]
 _WEBHOOK_KEY = os.environ["MOCK_DPW_WEBHOOK_API_KEY"]
 _WEBHOOK_URL = os.environ["MOCK_DPW_WEBHOOK_URL"]
 _LINK_BASE_URL = "http://127.0.0.1:8910"
-_invitations: dict[str, dict[str, str | None]] = {}
+_invitations: dict[str, dict[str, object]] = {}
 _lock = threading.Lock()
 
 
@@ -75,7 +75,11 @@ class _InvitationHandler(BaseHTTPRequestHandler):
             self._respond(HTTPStatus.BAD_REQUEST)
             return
         with _lock:
-            _invitations[verification_id] = attributes
+            _invitations[verification_id] = {
+                name: payload[name]
+                for name in ("custom_attributes", "metrics_attributes")
+                if name in payload
+            }
         self._respond(
             HTTPStatus.CREATED,
             {
@@ -91,8 +95,8 @@ class _InvitationHandler(BaseHTTPRequestHandler):
             return
         verification_id = self.path.removeprefix("/invite/")
         with _lock:
-            attributes = _invitations.get(verification_id)
-        if attributes is None:
+            invitation = _invitations.get(verification_id)
+        if invitation is None:
             self._respond(HTTPStatus.NOT_FOUND)
             return
         confirmation_code = f"MOCK{UUID(verification_id).hex}"
@@ -100,7 +104,7 @@ class _InvitationHandler(BaseHTTPRequestHandler):
             {
                 "event_type": "ReportSubmission",
                 "report_metadata": {"confirmation_code": confirmation_code},
-                "client_information": attributes,
+                "client_information": invitation["custom_attributes"],
                 "employment_records": [],
             },
             confirmation_code,
@@ -120,7 +124,7 @@ class _InvitationHandler(BaseHTTPRequestHandler):
         self._respond(
             HTTPStatus.OK,
             {
-                "custom_attributes": attributes,
+                **invitation,
                 "confirmation_code": confirmation_code,
                 "report_status": report_status,
                 "completion_status": completion_status,

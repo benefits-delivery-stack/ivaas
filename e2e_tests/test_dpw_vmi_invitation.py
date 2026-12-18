@@ -10,6 +10,7 @@ from e2e_test_client import request_json, required_env
 def test_mock_dpw_invitation_round_trip(base_url: str, access_token: str) -> None:
     correlation_id = f"{uuid4()}:vmi-e2e"
     application_id = f"VMI-E2E-{uuid4()}"
+    metrics = {"applicant-age": "50", "applicant-jurisdiction": "San Bello"}
     program_id = required_env("E2E_VMI_PROGRAM_ID")
     connection_status, _, connection = request_json(
         f"{base_url}/api/v1/test-connection",
@@ -29,7 +30,12 @@ def test_mock_dpw_invitation_round_trip(base_url: str, access_token: str) -> Non
             "Content-Type": "application/json",
             "Correlation-Id": correlation_id,
         },
-        data=json.dumps({"custom_attributes": {"application_id": application_id}}).encode(),
+        data=json.dumps(
+            {
+                "custom_attributes": {"application_id": application_id},
+                "metrics_attributes": metrics,
+            }
+        ).encode(),
     )
     assert status == 201, f"VMI invitation returned HTTP {status}; expected 201."
     assert headers.get("Correlation-Id") == correlation_id
@@ -48,6 +54,7 @@ def test_mock_dpw_invitation_round_trip(base_url: str, access_token: str) -> Non
         "correlation_id": correlation_id,
         "verification_id": verification_id,
     }
+    assert completed["metrics_attributes"] == {**metrics, "source": "vmi-e2e"}
     assert completed["report_status"] == 200
     assert completed["completion_status"] == 200
 

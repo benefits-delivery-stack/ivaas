@@ -72,7 +72,8 @@ def test_mock_invitation_and_webhook_round_trip(
         "verification_id": _VERIFICATION_ID,
         "application_id": "application-123",
     }
-    payload: dict[str, object] = {"custom_attributes": attributes}
+    metrics = {"applicant-age": "50"}
+    payload: dict[str, object] = {"custom_attributes": attributes, "metrics_attributes": metrics}
 
     assert _request(handler, "POST", "/api/v1/invitations", payload=payload)[0] == 401
     assert (
@@ -96,6 +97,7 @@ def test_mock_invitation_and_webhook_round_trip(
     assert status == 200
     assert result is not None
     assert result["custom_attributes"] == attributes
+    assert result["metrics_attributes"] == metrics
     assert (
         UUID(str(result["confirmation_code"]).removeprefix("MOCK")).hex
         == UUID(_VERIFICATION_ID).hex
@@ -106,6 +108,7 @@ def test_mock_invitation_and_webhook_round_trip(
         "TransmissionComplete",
     ]
     assert sent[0][0]["client_information"] == attributes
+    assert all("metrics_attributes" not in body for body, _ in sent)
     assert sent[1][0]["transmission_method"] == "s3"
     assert str(sent[1][0]["uri"]).endswith(".tar.gz")
     assert all(code == result["confirmation_code"] for _, code in sent)
