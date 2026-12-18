@@ -10,8 +10,9 @@ Public webhook adapter for Digital Public Works Verify My Income (VMI).
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | `enabled`                           | Whether or not the adapter is enabled                                                                 | Boolean, e.g. `True`                                   |
 | `webhook_path`                      | The URL where the adapter expects to reveive webhook events                                           | URL path string, e.g. `/dpw-vmi/v1/income-report`      |
-| `legacy_webhook_program_id`         | Temporary flag for webhook-only pilot routing                                                    | Program ID or empty string                              |
+| `legacy_webhook_program_id`         | Temporary flag for webhook-only pilot routing                                                         | Program ID or empty string                             |
 | `invitation_timeout_seconds`        | Maximum time to wait for DPW's invitation API                                                         | Positive integer, default `10`                         |
+| `metrics_attributes`                | IVaaS metrics added to every DPW invitation                                                           | Optional JSON object with string values, default `{}`  |
 | `webhook_timestamp_max_age_seconds` | The maximum allowed age for a webhook event                                                           | Positive integer, e.g. `300`                           |
 | `program_timeout_seconds`           | The maximum time IVaaS will wait for a program's response to a forwarded webhook                      | Positive integer, e.g. `30`                            |
 | `s3_inbox_prefix`                   | The configured directory prefix that must correspond to the DPW directory configuration at onboarding | String, e.g. `incoming/`                               |
@@ -26,7 +27,7 @@ Public webhook adapter for Digital Public Works Verify My Income (VMI).
 | `webhook_api_key`                   | DPW key used to verify incoming webhook signatures for this program                                       | Non-empty string                                                                                       |
 | `webhook_signing_key`               | The key used to sign webhook events sent from IVaaS to the program                                        | Non-empty string                                                                                       |
 | `invitations_enabled`               | Whether this program may create DPW invitation links through IVaaS                                        | Boolean, default `False`                                                                               |
-| `invitation_base_url`               | DPW API base URL for this program                                                                         | HTTPS URL when invitations are enabled; HTTP allowed in debug mode                                      |
+| `invitation_base_url`               | DPW API base URL for this program                                                                         | HTTPS URL when invitations are enabled; HTTP allowed in debug mode                                     |
 | `invitation_api_key`                | DPW API key held by IVaaS for this program                                                                | Non-empty string when invitations are enabled                                                          |
 | `managed_vmi_file_delivery_enabled` | Whether IVaaS acts as an intermediary for file delivery, or if DPW delivers files directly to the program | Boolean, e.g. `False`                                                                                  |
 | `s3_destination_bucket`             | Program bucket receiving files copied from the IVaaS inbox                                                | Non-empty bucket name when managed delivery is enabled                                                 |
@@ -63,6 +64,10 @@ The request must include a valid `Correlation-Id` header and a JSON `custom_attr
 IVaaS forwards program attributes and adds `program_id`, `correlation_id`, and a generated
 `verification_id`; callers cannot supply these three fields. A `201` response includes DPW's
 `tokenized_url` and the IVaaS `verification_id`.
+
+Programs may send `metrics_attributes` as a JSON object with string values.
+IVaaS forwards these to DPW and adds the metrics in `DPW_VMI_METRICS_ATTRIBUTES` (default `{}`) to every invitation.
+If a program supplies a metric name that conflicts with an IVaaS configured metric, IVaaS returns `400` without contacting DPW.
 
 ## Webhook signing key
 

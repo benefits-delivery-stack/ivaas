@@ -199,6 +199,7 @@ ADAPTERS: Mapping[str, Mapping[str, object]] = {
             # A configured program ID selects legacy routing; clear it for the invitation cutover.
             "legacy_webhook_program_id": env.str("DPW_VMI_LEGACY_WEBHOOK_PROGRAM_ID", default="")
             or None,
+            "metrics_attributes": env.json("DPW_VMI_METRICS_ATTRIBUTES", default={}),
             "invitation_timeout_seconds": env.int("DPW_VMI_INVITATION_TIMEOUT_SECONDS", default=10),
             "webhook_timestamp_max_age_seconds": env.int(
                 "DPW_VMI_WEBHOOK_TIMESTAMP_MAX_AGE_SECONDS", default=300

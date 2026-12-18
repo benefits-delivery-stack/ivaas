@@ -15,6 +15,7 @@ class DpwVmiAdapterConfig(AppConfig):
 
     Attributes:
         webhook_timestamp_max_age_seconds: Maximum allowed age of a webhook timestamp.
+        metrics_attributes: IVaaS metrics added to every invitation.
         program_timeout_seconds: Outbound program request timeout in seconds.
         s3_inbox_prefix: Optional object-key prefix accepted for managed file delivery.
         s3_inbox_bucket: Trusted source bucket for managed deliveries.
@@ -107,9 +108,15 @@ class DpwVmiAdapterConfig(AppConfig):
     def _configure_invitations(
         self, configuration: Mapping[str, object], programs: tuple[DpwVmiProgram, ...]
     ) -> None:
-        """Validate the adapter-wide timeout if any program enables invitations."""
+        """Validate adapter-wide settings if any program enables invitations."""
         if any(program.invitations_enabled for program in programs):
             invitation_timeout = configuration.get("invitation_timeout_seconds", 10)
             if not isinstance(invitation_timeout, int) or invitation_timeout <= 0:
                 raise ImproperlyConfigured("DPW VMI invitation timeout must be positive.")
             self.invitation_timeout_seconds = invitation_timeout
+            metrics = configuration.get("metrics_attributes", {})
+            if not isinstance(metrics, dict) or not all(
+                isinstance(value, str) for value in metrics.values()
+            ):
+                raise ImproperlyConfigured("DPW VMI metrics_attributes must map names to strings.")
+            self.metrics_attributes: dict[str, str] = metrics

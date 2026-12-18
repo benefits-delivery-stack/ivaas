@@ -110,7 +110,12 @@ def forward_webhook_mock(dpw_vmi_adapter: None, monkeypatch: pytest.MonkeyPatch)
 
 
 @pytest.fixture
-def dpw_vmi_adapter() -> Iterator[None]:
+def configured_metrics() -> dict[str, str]:
+    return {}
+
+
+@pytest.fixture
+def dpw_vmi_adapter(configured_metrics: dict[str, str]) -> Iterator[None]:
     installed_apps = [app for app in settings.INSTALLED_APPS if app not in settings.ADAPTERS]
     with (
         override_settings(
@@ -124,6 +129,7 @@ def dpw_vmi_adapter() -> Iterator[None]:
                         "webhook_timestamp_max_age_seconds": 300,
                         "program_timeout_seconds": 10,
                         "invitation_timeout_seconds": 7,
+                        "metrics_attributes": configured_metrics,
                     },
                 }
             },
@@ -165,6 +171,11 @@ def test_openapi_exposes_invitation_contract(client: Client) -> None:
     assert set(schema["components"]["schemas"]["InvitationRequest"]["required"]) == {
         "custom_attributes"
     }
+    metrics = schema["components"]["schemas"]["InvitationRequest"]["properties"][
+        "metrics_attributes"
+    ]
+    assert metrics["type"] == "object"
+    assert metrics["additionalProperties"] == {"type": "string"}
     invitation_response = schema["components"]["schemas"]["InvitationResponse"]
     assert set(invitation_response["required"]) == {
         "tokenized_url",
@@ -231,6 +242,66 @@ def test_create_invitation_adds_attributes_and_returns_tracking_id(
     assert "sensitive-id" not in logs
     assert "secret-link" not in logs
     assert "dpw-test-invitation-key" not in logs
+
+
+@pytest.mark.usefixtures("configured_api_authentication")
+@pytest.mark.parametrize(
+    ("body", "configured_metrics", "expected"),
+    [
+        ({"metrics_attributes": {"area": "west"}}, {}, {"area": "west"}),
+        ({}, {"source": "test"}, {"source": "test"}),
+        (
+            {"metrics_attributes": {"area": "west"}},
+            {"source": "test"},
+            {"area": "west", "source": "test"},
+        ),
+    ],
+)
+def test_create_invitation_combines_metrics(
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    body: dict[str, object],
+    expected: dict[str, str],
+) -> None:
+    send = Mock(
+        return_value=b'{"tokenized_url":"https://dpw.example/link","expiration_date":"2026-12-14","language":"en"}'
+    )
+    monkeypatch.setattr("dpw_vmi_adapter.api.send_invitation", send)
+
+    response = client.post(
+        "/api/dpw-vmi/v1/invitations",
+        data={"custom_attributes": {}, **body},
+        content_type="application/json",
+        headers=INVITATION_HEADERS,
+    )
+
+    assert response.status_code == 201
+    assert json.loads(send.call_args.args[0])["metrics_attributes"] == expected
+
+
+@pytest.mark.usefixtures("configured_api_authentication")
+@pytest.mark.parametrize("configured_metrics", [{"source": "test"}])
+@pytest.mark.parametrize("metrics", [{"source": "caller"}, {"area": 42}, []])
+def test_create_invitation_rejects_reserved_or_invalid_metrics(
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    metrics: object,
+) -> None:
+    send = Mock()
+    record = Mock()
+    monkeypatch.setattr("dpw_vmi_adapter.api.send_invitation", send)
+    monkeypatch.setattr("dpw_vmi_adapter.api.record_invitation", record)
+
+    response = client.post(
+        "/api/dpw-vmi/v1/invitations",
+        data={"custom_attributes": {}, "metrics_attributes": metrics},
+        content_type="application/json",
+        headers=INVITATION_HEADERS,
+    )
+
+    assert response.status_code == 400
+    record.assert_not_called()
+    send.assert_not_called()
 
 
 @pytest.mark.usefixtures("dpw_vmi_adapter", "configured_api_authentication")

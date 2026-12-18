@@ -71,6 +71,14 @@ class InvitationRequest(Schema):
             "correlation_id, and verification_id."
         )
     )
+    metrics_attributes: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Optional program metrics forwarded to DPW. Names configured by IVaaS "
+            "are reserved and cause a 400 response if supplied."
+        ),
+        examples=[{"applicant-age": "50", "applicant-jurisdiction": "San Bello"}],
+    )
 
 
 class DpwVmiEventType(StrEnum):
@@ -517,6 +525,10 @@ def create_invitation(
     if supplied.keys() & {"program_id", "correlation_id", "verification_id"}:
         raise HttpError(400, "Invitation custom attributes contain a reserved name.")
 
+    adapter_metrics = configuration.metrics_attributes
+    if payload.metrics_attributes.keys() & adapter_metrics.keys():
+        raise HttpError(400, "Invitation metrics contain a reserved name.")
+
     # Extend the caller's attributes with the IVaaS-owned identifiers to route later reports.
     verification_id = uuid4()
     invitation_body = json.loads(request.body)
@@ -526,6 +538,9 @@ def create_invitation(
         "correlation_id": correlation_id,
         "verification_id": str(verification_id),
     }
+
+    if adapter_metrics:
+        invitation_body["metrics_attributes"] = payload.metrics_attributes | adapter_metrics
 
     # Store the identifiers in IVaaS and forward the request to DPW, returning their response with
     # our tracking ID.
