@@ -44,6 +44,14 @@ def test_default_webhook_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings["PROGRAMS"]["cobees"]["dpw_vmi"]["managed_vmi_file_delivery_enabled"] is False
 
 
+def test_metrics_attributes_use_adapter_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DPW_VMI_METRICS_ATTRIBUTES", '{"source":"test"}')
+    settings = run_path(settings_module.__file__)
+    assert settings["ADAPTERS"]["dpw_vmi_adapter"]["config"]["metrics_attributes"] == {
+        "source": "test"
+    }
+
+
 def test_legacy_webhook_program_id_uses_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DPW_VMI_LEGACY_WEBHOOK_PROGRAM_ID", "another-program")
 
@@ -75,16 +83,18 @@ def test_cobees_webhook_api_key_uses_environment(
 
 
 @pytest.mark.parametrize(
-    ("base_url", "api_key", "message"),
+    ("base_url", "api_key", "metrics", "message"),
     [
-        ("", "test-key", "invitation_base_url.*must be configured"),
-        ("https://dpw.example", "", "invitation_api_key.*must be configured"),
-        ("http://dpw.example", "test-key", "invitation_base_url.*HTTPS URL"),
-        ("https://dpw.example:invalid", "test-key", "invitation_base_url.*HTTPS URL"),
+        ("", "test-key", {}, "invitation_base_url.*must be configured"),
+        ("https://dpw.example", "", {}, "invitation_api_key.*must be configured"),
+        ("http://dpw.example", "test-key", {}, "invitation_base_url.*HTTPS URL"),
+        ("https://dpw.example:invalid", "test-key", {}, "invitation_base_url.*HTTPS URL"),
+        ("https://dpw.example", "test-key", [], "metrics_attributes"),
+        ("https://dpw.example", "test-key", {"source": 1}, "metrics_attributes"),
     ],
 )
 def test_enabled_invitations_require_valid_configuration(
-    base_url: str, api_key: str, message: str
+    base_url: str, api_key: str, metrics: object, message: str
 ) -> None:
     app_config = DpwVmiAdapterConfig("dpw_vmi_adapter", import_module("dpw_vmi_adapter"))
     programs = {
@@ -107,6 +117,7 @@ def test_enabled_invitations_require_valid_configuration(
                         "legacy_webhook_program_id": None,
                         "webhook_timestamp_max_age_seconds": 300,
                         "program_timeout_seconds": 10,
+                        "metrics_attributes": metrics,
                     },
                 }
             },

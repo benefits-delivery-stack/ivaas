@@ -8,6 +8,7 @@ VMI_INVITATION_MOCK_RUN := $(RUN_NO_SYNC) \
 	--env-file .envs/.local/.adapters
 VMI_INVITATION_MOCK_ENV := CDLE_ADAPTER_ENABLED=False DPW_VMI_ADAPTER_ENABLED=True \
 	DPW_VMI_LEGACY_WEBHOOK_PROGRAM_ID= \
+	DPW_VMI_METRICS_ATTRIBUTES='{"source":"vmi-e2e"}' \
 	DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,host.docker.internal \
 	AUTH_CLIENT_PROGRAM_MAP='{"local-client":"cobees"}' \
 	COBEES_VMI_INVITATIONS_ENABLED=True \
@@ -33,7 +34,7 @@ vmi-webhook-listener-mock: ## run a local receiver for testing forwarded VMI web
 
 .PHONY: vmi-invitation-mock
 vmi-invitation-mock: ## run a local DPW invitation API mock
-	$(COMPOSE) up dpw-invitation-mock -d
+	$(COMPOSE) up -d --force-recreate dpw-invitation-mock
 
 .PHONY: run-vmi-invitation
 run-vmi-invitation: local-services-up vmi-webhook-listener-mock vmi-invitation-mock ## run IVaaS with the local invitation mock
