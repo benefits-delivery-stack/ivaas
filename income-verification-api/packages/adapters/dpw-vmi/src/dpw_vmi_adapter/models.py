@@ -37,6 +37,7 @@ class DpwVmiDocumentDelivery(models.Model):
     )
     file_attempts = models.PositiveIntegerField(default=0)
     webhook_attempts = models.PositiveIntegerField(default=0)
+    claim_token = models.UUIDField(null=True, blank=True)
     next_attempt_at = models.DateTimeField(null=True, blank=True)
     file_copied_at = models.DateTimeField(null=True, blank=True)
     delivered_at = models.DateTimeField(null=True, blank=True)
