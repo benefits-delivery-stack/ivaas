@@ -1,0 +1,91 @@
+name: Generate SBOM
+
+on:
+  push:
+    branches:
+      - jsc/add-sbom-generation
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  sbom:
+    name: Generate SBOM
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Create vars and sbom artifacts directory
+        id: vars
+        run: |
+          set -u
+          IMAGE_TAG="${GITHUB_SHA}-$(date -u +%Y%m%d%H%M%S)"
+          IMAGE_URI="income-verification-api:${IMAGE_TAG}"
+          SBOM_ARTIFACTS_DIR="${RUNNER_TEMP}/sboms"
+          mkdir -p "${SBOM_ARTIFACTS_DIR}"
+          {
+            echo "sha_short=${GITHUB_SHA::7}"
+            echo "image_tag=${IMAGE_TAG}"
+            echo "image_uri=${IMAGE_URI}"
+            echo "sbom_artifacts=${SBOM_ARTIFACTS_DIR}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          file: income-verification-api/uv.lock
+          format: cyclonedx-json
+          output-file: ${{ steps.vars.outputs.sbom_artifacts }}/sbom-uv.cdx.json
+          upload-artifact: false
+
+      - name: Build income-verification-api image
+        env:
+          IMAGE_URI: ${{ steps.vars.outputs.image_uri }}
+        run: |
+          set -u
+          docker build -f income-verification-api/Dockerfile -t "${IMAGE_URI}" income-verification-api
+
+      - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          image: ${{ steps.vars.outputs.image_uri }}
+          format: cyclonedx-json
+          output-file: ${{ steps.vars.outputs.sbom_artifacts }}/sbom-image.cdx.json
+          upload-artifact: false
+
+      - name: Merge SBOMs
+        id: merge-sbom
+        env:
+          SBOM_ARTIFACTS: ${{ steps.vars.outputs.sbom_artifacts }}
+        run: |
+          set -u
+          COMBINED_FILE=ivaas-sbom-${GITHUB_SHA}.cdx.json
+          # pin sha digest of cyclonedx/cyclonedx-cli:0.33.1
+          docker run --rm -v "${SBOM_ARTIFACTS}:/work" -w /work \
+            cyclonedx/cyclonedx-cli@sha256:252c2e26f468c25fea1e63ecde1bc3198ad6e9dbb57f5ed3236bddcb2281b3a7 \
+            merge \
+              --input-files sbom-uv.cdx.json sbom-image.cdx.json \
+              --input-format json \
+              --output-file "${COMBINED_FILE}" \
+              --output-format json \
+              --hierarchical \
+              --name benefits-delivery-stack/ivaas \
+              --version "${GITHUB_SHA}"
+
+          docker run --rm -v "${SBOM_ARTIFACTS}:/work" -w /work \
+            cyclonedx/cyclonedx-cli@sha256:252c2e26f468c25fea1e63ecde1bc3198ad6e9dbb57f5ed3236bddcb2281b3a7 \
+            validate --input-file "${COMBINED_FILE}" --fail-on-errors
+
+          echo "combined_file=${COMBINED_FILE}" >> "${GITHUB_OUTPUT}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ivaas-sbom-${{ steps.vars.outputs.sha_short }}
+          path: ${{ steps.vars.outputs.sbom_artifacts }}/${{ steps.merge-sbom.outputs.combined_file }}
