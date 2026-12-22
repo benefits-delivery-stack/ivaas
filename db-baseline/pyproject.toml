@@ -1,0 +1,78 @@
+[project]
+name = "db-baseline"
+version = "0.1.0"
+description = "Idempotent baseline (schema, group roles, login users) for PostgreSQL on Amazon RDS"
+requires-python = ">=3.14.9"
+dependencies = [
+    "psycopg[binary]==3.3.4",
+]
+
+[project.scripts]
+db-baseline = "db_baseline.main:main"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.3.0",
+    "pytest>=9.1.1",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.15.20",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+# Keep resolution reproducible in CI and the image build.
+required-version = ">=0.8"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "F",    # Pyflakes
+    "UP",   # Modern Python syntax
+    "B",    # Common bugs
+    "SIM",  # Simplification rules
+    "I",    # Import rules
+
+    # Extended rules
+    "PT",   # Pytest conventions
+    "LOG",  # Logging
+    "G",    # Logging format and usage
+    "C4",   # Comprehensions
+    "S",    # Bandit-derived security checks
+    "A",    # Prevent shadowing Python builtins
+    "PERF", # Common performance issues
+    "RUF",  # Ruff
+    "INP001", # Check for missing __init__.py files
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["INP001", "S101"]
+
+[tool.mypy]
+files = ["src", "tests"]
+strict = true
+warn_unreachable = true
+pretty = true
+show_error_context = true
+
+[tool.pytest]
+testpaths = ["tests"]
+addopts = [
+    "--cov",
+    "--cov-fail-under=80",
+]
+
+[tool.coverage.run]
+source_pkgs = ["db_baseline"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true
+exclude_also = ['if __name__ == "__main__":']

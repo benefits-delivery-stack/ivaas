@@ -16,7 +16,7 @@ services:
   postgres:
     image: postgres:17
     env_file:
-      - ./income-verification-api/.envs/.local/.postgres
+      - ./income-verification-api/.envs/.local/.postgres-admin
     ports:
       - "5432:5432"
     volumes:
@@ -92,5 +92,21 @@ services:
       interval: 1m
       timeout: 5s
       retries: 5
+  db-baseline:
+    build:
+      context: ./db-baseline
+    environment:
+      DB_HOST: postgres
+      DB_NAME: income_verification
+      DB_SSLMODE: prefer
+      DB_MASTER_USER: postgres
+      DB_MASTER_PASSWORD: postgres
+      APP_SCHEMA: app
+      APP_ROLE: app_readwrite
+      MIGRATOR_ROLE: app_owner
+      APP_USER: app_user
+      MIGRATOR_USER: migrate_user
+    profiles:
+      - db-baseline
 volumes:
   postgres_data:
