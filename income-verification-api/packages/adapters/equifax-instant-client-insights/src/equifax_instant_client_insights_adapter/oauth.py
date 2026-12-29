@@ -5,7 +5,7 @@ import re
 import time
 from urllib.parse import urlencode
 
-from ivaas_core import SourceResponseInvalid
+from ivaas_core import LogField, SourceResponseInvalid
 
 from equifax_instant_client_insights_adapter.outcomes import token_status_error
 from equifax_instant_client_insights_adapter.transport import send
@@ -58,13 +58,14 @@ class EquifaxOAuth:
         if cached is not None and time.monotonic() < cached[1]:
             logger.info(
                 "Reusing cached Equifax access token",
-                extra={"event.name": "equifax.oauth.token_reused"},
+                extra={LogField.EVENT_NAME.value: "equifax.oauth.token_reused"},
             )
             return cached[0]
 
+        started_ns = time.monotonic_ns()
         logger.info(
             "Fetching Equifax access token",
-            extra={"event.name": "equifax.oauth.token_fetch_started"},
+            extra={LogField.EVENT_NAME.value: "equifax.oauth.token_fetch_started"},
         )
         status, body = send(
             self._token_url,
@@ -77,8 +78,8 @@ class EquifaxOAuth:
             logger.warning(
                 "Equifax token endpoint returned an error status",
                 extra={
-                    "event.name": "equifax.oauth.token_fetch_failed",
-                    "ivaas.source.http.status_code": status,
+                    LogField.EVENT_NAME.value: "equifax.oauth.token_fetch_failed",
+                    LogField.SOURCE_HTTP_STATUS_CODE.value: status,
                 },
             )
             raise error
@@ -89,8 +90,8 @@ class EquifaxOAuth:
             logger.warning(
                 "Equifax token response had no usable access token",
                 extra={
-                    "event.name": "equifax.oauth.token_fetch_failed",
-                    "ivaas.source.http.status_code": status,
+                    LogField.EVENT_NAME.value: "equifax.oauth.token_fetch_failed",
+                    LogField.SOURCE_HTTP_STATUS_CODE.value: status,
                 },
             )
             raise SourceResponseInvalid(
@@ -102,7 +103,10 @@ class EquifaxOAuth:
         self._cached = (token, time.monotonic() + lifetime - _EXPIRY_MARGIN_SECONDS)
         logger.info(
             "Fetched Equifax access token",
-            extra={"event.name": "equifax.oauth.token_fetched"},
+            extra={
+                LogField.EVENT_NAME.value: "equifax.oauth.token_fetched",
+                LogField.DURATION_MS.value: (time.monotonic_ns() - started_ns) // 1_000_000,
+            },
         )
         return token
 

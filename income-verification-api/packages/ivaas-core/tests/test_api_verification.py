@@ -76,11 +76,15 @@ def test_without_policies_calls_source_once(
         "income_verification.source.invoked",
         "income_verification.source.completed",
     ]
+    assert mock_logger.info.call_args.kwargs["extra"]["ivaas.source.status"] == "OK"
 
 
 def test_completed_lookup_without_data_returns_success(
     verification_context: VerificationContext,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    mock_logger = MagicMock()
+    monkeypatch.setattr("ivaas_core.adapter.logger", mock_logger)
     adapter = ScriptedAdapter([SubjectNotFound("no records")])
 
     assert adapter.verify_with_resilience(
@@ -93,6 +97,7 @@ def test_completed_lookup_without_data_returns_success(
         raw_income=None,
     )
     assert adapter.call_count == 1
+    assert mock_logger.log.call_args.kwargs["extra"]["ivaas.source.status"] == "NO_DATA"
 
 
 @pytest.mark.parametrize(
@@ -102,7 +107,10 @@ def test_completed_lookup_without_data_returns_success(
 def test_source_failure_propagates(
     failure_type: type[IncomeSourceError],
     verification_context: VerificationContext,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    mock_logger = MagicMock()
+    monkeypatch.setattr("ivaas_core.adapter.logger", mock_logger)
     failure = failure_type("source failure")
     adapter = ScriptedAdapter([failure])
 
@@ -111,6 +119,7 @@ def test_source_failure_propagates(
 
     assert exc_info.value is failure
     assert adapter.call_count == 1
+    assert mock_logger.log.call_args.kwargs["extra"]["ivaas.source.status"] == failure.status.value
 
 
 def test_non_contract_exception_propagates(

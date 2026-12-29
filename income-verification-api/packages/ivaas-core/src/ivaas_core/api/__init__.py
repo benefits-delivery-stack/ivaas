@@ -25,7 +25,6 @@ from ivaas_core.api.error_codes import (
 )
 from ivaas_core.api.errors import register_exception_handlers
 from ivaas_core.api.request_context import (
-    LogField,
     RequestContextFilter,
     RequestContextMiddleware,
     set_application_id,
@@ -40,6 +39,9 @@ from ivaas_core.api.verification import (
     get_oauth2_openapi_security_requirement,
     openapi_responses,
 )
+
+# TODO: Migrate all adapters to `from ivaas_core import LogField`, then remove this re-export.
+from ivaas_core.log_fields import LogField
 
 __all__ = [
     "CORRELATION_ID_HEADER_NAME",

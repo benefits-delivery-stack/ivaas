@@ -515,6 +515,10 @@ def test_retry_logs_omit_credentials_and_subject_data(
     vendor_description = "synthetic-private-vendor-description"
     exchange = Mock(return_value=(200, {"access_token": oauth_value, "expires_in": 3600}))
     request = Mock(return_value=(503, {"description": vendor_description}))
+    clock = Mock()
+    clock.monotonic.return_value = 5.0
+    clock.monotonic_ns.side_effect = [1_000_000_000, 4_852_000_000]
+    monkeypatch.setattr(oauth, "time", clock)
     monkeypatch.setattr(oauth, "send", exchange)
     monkeypatch.setattr(equifax_client, "send", request)
     monkeypatch.setattr(logging.getLogger("ivaas_core"), "handlers", [caplog.handler])
@@ -531,14 +535,17 @@ def test_retry_logs_omit_credentials_and_subject_data(
     formatter = JsonLogFormatter()
     logs = "\n".join(formatter.format(record) for record in caplog.records)
     assert "attempt 3 of 3 failed" in logs
-    events = {getattr(record, "event.name", None) for record in caplog.records}
+    events = {record.get("event.name"): record for record in map(json.loads, logs.splitlines())}
     assert {
         "equifax.oauth.token_fetch_started",
         "equifax.oauth.token_fetched",
         "equifax.oauth.token_reused",
         "equifax.eligibility.request_started",
         "equifax.eligibility.request_failed",
-    } <= events
+    } <= events.keys()
+    assert events["equifax.oauth.token_fetched"]["duration_ms"] == 3852
+    assert "duration_ms" not in events["equifax.oauth.token_reused"]
+    assert events["income_verification.source.completed"]["ivaas.source.status"] == "UNAVAILABLE"
     for sensitive in (
         _SSN["socialSecurityNumber"],
         oauth_value,

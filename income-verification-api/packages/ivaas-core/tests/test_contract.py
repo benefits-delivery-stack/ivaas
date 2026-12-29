@@ -32,10 +32,11 @@ from ivaas_core import (
 def test_root_import_does_not_load_dependency_bearing_submodules() -> None:
     code = """
 import sys
-import ivaas_core
+from ivaas_core import LogField
 
 unexpected = {
     "django",
+    "ninja",
     "pybreaker",
     "tenacity",
     "ivaas_core.api",

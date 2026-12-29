@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, ClassVar
 
 from ivaas_core.exceptions import IncomeSourceError, SubjectNotFound, UnsupportedLookbackPeriod
+from ivaas_core.log_fields import LogField
 from ivaas_core.models import SourceIncome, SourceStatus, VerificationContext
 
 if TYPE_CHECKING:
@@ -39,7 +40,7 @@ class IncomeSourceAdapter[RequestT, ContextT: VerificationContext](ABC):
 
         A completed lookup with no data returns NO_DATA. Failures propagate to the endpoint.
         """
-        from ivaas_core.api import LogField, VerificationResponse
+        from ivaas_core.api import VerificationResponse
 
         name = type(self).__module__.partition(".")[0]
         source_id = self.source_id
@@ -69,6 +70,7 @@ class IncomeSourceAdapter[RequestT, ContextT: VerificationContext](ABC):
                     LogField.EVENT_NAME.value: "income_verification.source.completed",
                     LogField.EXCEPTION_TYPE.value: type(error).__name__,
                     LogField.SOURCE_ID.value: source_id,
+                    LogField.SOURCE_STATUS.value: error.status.value,
                 },
             )
             if not isinstance(error, SubjectNotFound):
@@ -87,6 +89,7 @@ class IncomeSourceAdapter[RequestT, ContextT: VerificationContext](ABC):
             extra={
                 LogField.EVENT_NAME.value: "income_verification.source.completed",
                 LogField.SOURCE_ID.value: source_id,
+                LogField.SOURCE_STATUS.value: SourceStatus.OK.value,
             },
         )
         return VerificationResponse(

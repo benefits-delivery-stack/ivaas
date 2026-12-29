@@ -23,7 +23,7 @@ from ivaas_core.api.error_codes import (
     ErrorCode,
     RequestValidationErrorDefinition,
 )
-from ivaas_core.api.request_context import LogField, get_correlation_id
+from ivaas_core.api.request_context import get_correlation_id
 from ivaas_core.exceptions import (
     IncomeSourceError,
     SourceResponseInvalid,
@@ -31,6 +31,7 @@ from ivaas_core.exceptions import (
     SourceUnavailable,
     UnsupportedLookbackPeriod,
 )
+from ivaas_core.log_fields import LogField
 
 logger = logging.getLogger(__name__)
 
