@@ -126,6 +126,59 @@ def test_lookup_requests_token_then_sends_payload_with_it(equifax: FakeEquifax) 
 
 
 @pytest.mark.parametrize(
+    ("status", "body", "expected_id"),
+    [
+        (200, {"transactionId": "test-transaction"}, "test-transaction"),
+        (200, {"transactionId": "1234"}, "1234"),
+        (200, {"transactionId": "000001234"}, "000001234"),
+        (200, {"transactionId": "000-00-1234"}, "000-00-1234"),
+        (200, {"transactionId": "a" * 50}, "a" * 50),
+        (
+            400,
+            {
+                "additionalErrorDetails": {
+                    "errors": [{"transactionId": "validation-1"}, {"transactionId": "validation-1"}]
+                }
+            },
+            "validation-1",
+        ),
+        (503, b"unavailable", None),
+        (200, {}, None),
+        (200, {"transactionId": None}, None),
+        (200, {"transactionId": 123}, None),
+        (200, {"transactionId": "a" * 51}, None),
+        (200, {"transactionId": "invalid\nvalue"}, None),
+    ],
+)
+def test_lookup_logs_transaction_ids_matching_the_spec(
+    equifax: FakeEquifax,
+    status: int,
+    body: object,
+    expected_id: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    logger = logging.getLogger(EquifaxClient.__module__)
+    monkeypatch.setattr(logger, "handlers", [caplog.handler])
+    monkeypatch.setattr(logger, "propagate", False)
+    equifax.replies = [token_reply(), reply(status, body)]
+
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        make_client().lookup(PAYLOAD)
+
+    (response_log,) = [
+        record
+        for record in caplog.records
+        if getattr(record, "event.name", None) == "equifax.eligibility.response_received"
+    ]
+    assert getattr(response_log, "ivaas.source.http.status_code") == status
+    if expected_id is None:
+        assert not hasattr(response_log, "ivaas.source.transaction.id")
+    else:
+        assert getattr(response_log, "ivaas.source.transaction.id") == expected_id
+
+
+@pytest.mark.parametrize(
     ("token_body", "expected_token_requests"),
     [
         ({"access_token": "first-token", "expires_in": "3600"}, 1),

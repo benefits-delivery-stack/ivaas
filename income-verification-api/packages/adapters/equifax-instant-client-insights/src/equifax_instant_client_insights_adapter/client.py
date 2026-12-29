@@ -2,13 +2,19 @@
 
 import json
 import logging
+import re
 from collections.abc import Mapping
 from http import HTTPStatus
+
+from ivaas_core import LogField
 
 from equifax_instant_client_insights_adapter.oauth import EquifaxOAuth
 from equifax_instant_client_insights_adapter.transport import send
 
 logger = logging.getLogger(__name__)
+
+# Equifax specifies up to 50 alphanumeric characters and shows hyphens in its example.
+_TRANSACTION_ID = re.compile(r"[A-Za-z0-9-]{1,50}")
 
 
 class EquifaxClient:
@@ -51,7 +57,7 @@ class EquifaxClient:
         token = self._oauth.access_token()
         logger.info(
             "Sending Equifax eligibility request",
-            extra={"event.name": "equifax.eligibility.request_started"},
+            extra={LogField.EVENT_NAME.value: "equifax.eligibility.request_started"},
         )
         status, body = send(
             self._eligibility_url,
@@ -62,4 +68,32 @@ class EquifaxClient:
         )
         if status == HTTPStatus.UNAUTHORIZED:
             self._oauth.discard()
+        fields = {
+            LogField.EVENT_NAME.value: "equifax.eligibility.response_received",
+            LogField.SOURCE_HTTP_STATUS_CODE.value: status,
+        }
+        transaction_id = _transaction_id(body)
+        if transaction_id is not None:
+            fields[LogField.SOURCE_TRANSACTION_ID.value] = transaction_id
+        logger.info("Received Equifax eligibility response", extra=fields)
         return status, body
+
+
+def _transaction_id(body: dict[str, object] | None) -> str | None:
+    """Read a transaction ID from the response or its validation errors."""
+    if not body:
+        return None
+    value = body.get("transactionId")
+    if value is None:
+        details = body.get("additionalErrorDetails")
+        errors = details.get("errors") if isinstance(details, dict) else None
+        if isinstance(errors, list):
+            value = next(
+                (
+                    error["transactionId"]
+                    for error in errors
+                    if isinstance(error, dict) and "transactionId" in error
+                ),
+                None,
+            )
+    return value if isinstance(value, str) and _TRANSACTION_ID.fullmatch(value) else None

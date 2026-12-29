@@ -32,6 +32,7 @@ class LogField(StrEnum):
     REQUEST_DURATION_MS = "ivaas.request.duration_ms"
     DURATION_MS = "duration_ms"
     SOURCE_ID = "ivaas.source.id"
+    SOURCE_TRANSACTION_ID = "ivaas.source.transaction.id"
     SOURCE_STATUS = "ivaas.source.status"
     SOURCE_STAGE = "ivaas.source.stage"
     SOURCE_HTTP_STATUS_CODE = "ivaas.source.http.status_code"

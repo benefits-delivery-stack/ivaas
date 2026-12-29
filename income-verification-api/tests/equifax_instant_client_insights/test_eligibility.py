@@ -514,7 +514,13 @@ def test_retry_logs_omit_credentials_and_subject_data(
     oauth_value = "synthetic-bearer-value"
     vendor_description = "synthetic-private-vendor-description"
     exchange = Mock(return_value=(200, {"access_token": oauth_value, "expires_in": 3600}))
-    request = Mock(return_value=(503, {"description": vendor_description}))
+    transaction_ids = ["attempt-1", "attempt-2", "attempt-3"]
+    request = Mock(
+        side_effect=[
+            (503, {"transactionId": transaction_id, "description": vendor_description})
+            for transaction_id in transaction_ids
+        ]
+    )
     clock = Mock()
     clock.monotonic.return_value = 5.0
     clock.monotonic_ns.side_effect = [1_000_000_000, 4_852_000_000]
@@ -535,7 +541,8 @@ def test_retry_logs_omit_credentials_and_subject_data(
     formatter = JsonLogFormatter()
     logs = "\n".join(formatter.format(record) for record in caplog.records)
     assert "attempt 3 of 3 failed" in logs
-    events = {record.get("event.name"): record for record in map(json.loads, logs.splitlines())}
+    records = [json.loads(line) for line in logs.splitlines()]
+    events = {record.get("event.name"): record for record in records}
     assert {
         "equifax.oauth.token_fetch_started",
         "equifax.oauth.token_fetched",
@@ -546,6 +553,13 @@ def test_retry_logs_omit_credentials_and_subject_data(
     assert events["equifax.oauth.token_fetched"]["duration_ms"] == 3852
     assert "duration_ms" not in events["equifax.oauth.token_reused"]
     assert events["income_verification.source.completed"]["ivaas.source.status"] == "UNAVAILABLE"
+    responses = [
+        record
+        for record in records
+        if record.get("event.name") == "equifax.eligibility.response_received"
+    ]
+    assert [record["ivaas.source.transaction.id"] for record in responses] == transaction_ids
+    assert all(record["ivaas.source.http.status_code"] == 503 for record in responses)
     for sensitive in (
         _SSN["socialSecurityNumber"],
         oauth_value,
