@@ -67,10 +67,11 @@ class EquifaxAdapterConfig(AppConfig):
         organization_id = _required_text(configuration, "organization_id")
 
         # TODO: Confirm whether to retry Equifax lookup timeouts.
-        #       Currently defaulting to retrying timeouts. However, if each timeout actually completes later on,
-        #       this could result in duplicate charges for requests that the API is not able to wait for.
-        #       For now, it seems reasonable that a timeout is rare and warrants a retry, since the Equifax API should
-        #       be significantly faster than timeout settings.
+        #       Currently defaulting to retrying timeouts. However, if each timeout actually
+        #       completes later on, this could result in duplicate charges for requests that the
+        #       API is not able to wait for.
+        #       For now, it seems reasonable that a timeout is rare and warrants a retry, since the
+        #       Equifax API should be significantly faster than reasonable timeout settings.
         try:
             self.resilience = Resilience.from_declaration(self.name, declaration)
         except ValueError:
