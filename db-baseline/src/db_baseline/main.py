@@ -158,6 +158,13 @@ def _master_credentials() -> tuple[str, str]:
 
 
 def parse_args(argv: list[str] | None = None) -> Config:
+    """Read baseline configuration from CLI options and the environment.
+    CLI options take precedence over environment defaults.
+    Args:
+        argv: CLI arguments.
+    Returns:
+        The database connection and provisioning settings.
+    """
     p = argparse.ArgumentParser(
         prog="db-baseline",
         description="Idempotently provision a schema, group roles and login users in a PostgreSQL database.",
@@ -665,6 +672,12 @@ def connect(cfg: Config) -> psycopg.Connection:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Provision the database (or print a dry-run SQL script to stdout)
+    Args:
+        argv: CLI arguments
+    Returns:
+        0 on success or 1 if the database connection or provisioning fails.
+    """
     # Logs go to stderr so stdout carries only the dry-run SQL.
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO").upper(),
