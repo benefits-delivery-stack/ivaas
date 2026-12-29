@@ -19,6 +19,7 @@ from ivaas_core.exceptions import (
     SubjectNotFound,
     UnsupportedLookbackPeriod,
 )
+from ivaas_core.log_fields import LogField
 from ivaas_core.models import (
     LookbackPeriod,
     SourceIncome,
@@ -34,6 +35,7 @@ __all__ = [
     "SSN_PATTERN",
     "IncomeSourceAdapter",
     "IncomeSourceError",
+    "LogField",
     "LookbackPeriod",
     "SourceIncome",
     "SourceResponseInvalid",

@@ -27,3 +27,13 @@ COBEES_VMI_S3_DESTINATION_PREFIX=VMI_
 # Dummy credentials for local FakeCloud. In AWS, omit these and use the worker's ECS task role.
 AWS_ACCESS_KEY_ID=test
 AWS_SECRET_ACCESS_KEY=test
+
+## Equifax ICIE
+EQUIFAX_ADAPTER_ENABLED=True
+EQUIFAX_ENVIRONMENT=sandbox
+# Dummy values for local startup.
+# Optionally, override environment secrets (e.g. for sandbox testing) in .envs/.local/.secrets.
+EQUIFAX_CLIENT_ID=local-equifax-client
+EQUIFAX_CLIENT_SECRET=local-equifax-placeholder
+EQUIFAX_ORGANIZATION_ID=local-equifax-org
+EQUIFAX_PROGRAMS=SNAP

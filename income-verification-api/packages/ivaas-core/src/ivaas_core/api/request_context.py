@@ -4,8 +4,8 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, replace
-from enum import StrEnum
 from inspect import iscoroutinefunction, markcoroutinefunction
+from time import monotonic_ns
 from typing import cast
 
 from django.http import HttpRequest, HttpResponseBase
@@ -14,6 +14,9 @@ from ivaas_core.api.correlation_id import (
     CORRELATION_ID_HEADER_NAME,
     validated_correlation_id,
 )
+from ivaas_core.log_fields import LogField
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,35 +36,6 @@ _request_log_context: ContextVar[RequestLogContext] = ContextVar(
 
 SyncGetResponse = Callable[[HttpRequest], HttpResponseBase]
 AsyncGetResponse = Callable[[HttpRequest], Awaitable[HttpResponseBase]]
-
-
-class LogField(StrEnum):
-    """The only structured `extra` keys emitted by the JSON formatter."""
-
-    EVENT_NAME = "event.name"
-    ERROR_TYPE = "error.type"
-    ERROR_CODE = "error.code"
-    VALIDATION_ERROR_COUNT = "validation.error.count"
-    VALIDATION_ERRORS = "validation.errors"
-    AUTH_FAILURE_REASON = "auth.failure.reason"
-    AUTH_CLIENT_ID = "auth.client.id"
-    HTTP_REQUEST_METHOD = "http.request.method"
-    HTTP_RESPONSE_STATUS_CODE = "http.response.status_code"
-    URL_PATH = "url.path"
-    EXCEPTION_TYPE = "exception.type"
-    EXCEPTION_ORIGIN_MODULE = "exception.origin.module"
-    EXCEPTION_ORIGIN_FUNCTION = "exception.origin.function"
-    EXCEPTION_ORIGIN_LINE = "exception.origin.line"
-    CORRELATION_ID = "ivaas.correlation.id"
-    # Ephemeral ID for tracing one webhook request across network hops.
-    WEBHOOK_REQUEST_ID = "webhook_request_id"
-    PROGRAM_ID = "ivaas.program.id"
-    DELIVERY_ID = "delivery.id"
-    DELIVERY_STAGE = "delivery.stage"
-    DELIVERY_ATTEMPT = "delivery.attempt"
-    APPLICATION_ID = "ivaas.application.id"
-    VERIFICATION_ID = "ivaas.verification.id"
-    SOURCE_ID = "ivaas.source.id"
 
 
 def get_correlation_id() -> str | None:
@@ -135,8 +109,26 @@ class RequestContextFilter(logging.Filter):
         return True
 
 
+def _log_completed_request(
+    request: HttpRequest, response: HttpResponseBase, started_ns: int
+) -> None:
+    """Log response metadata while the logging context is still bound."""
+    fields = {
+        LogField.HTTP_REQUEST_METHOD.value: request.method,
+        LogField.HTTP_RESPONSE_STATUS_CODE.value: response.status_code,
+        LogField.REQUEST_DURATION_MS.value: (monotonic_ns() - started_ns) // 1_000_000,
+    }
+    # Unmatched paths can contain arbitrary caller input.
+    if request.resolver_match is not None:
+        fields[LogField.URL_PATH.value] = request.path
+    logger.info("Request completed", extra=fields)
+
+
 class RequestContextMiddleware:
-    """Bind request logging context for the lifetime of one request."""
+    """Bind request context and log each completed request.
+
+    Duration runs from middleware entry until the response returns.
+    """
 
     sync_capable = True
     async_capable = True
@@ -151,15 +143,21 @@ class RequestContextMiddleware:
         if self.async_mode:
             return self._async_call(request)
 
+        started_ns = monotonic_ns()
         token = _bind_request_log_context(request)
         try:
-            return cast(SyncGetResponse, self.get_response)(request)
+            response = cast(SyncGetResponse, self.get_response)(request)
+            _log_completed_request(request, response, started_ns)
+            return response
         finally:
             _request_log_context.reset(token)
 
     async def _async_call(self, request: HttpRequest) -> HttpResponseBase:
+        started_ns = monotonic_ns()
         token = _bind_request_log_context(request)
         try:
-            return await cast(AsyncGetResponse, self.get_response)(request)
+            response = await cast(AsyncGetResponse, self.get_response)(request)
+            _log_completed_request(request, response, started_ns)
+            return response
         finally:
             _request_log_context.reset(token)
