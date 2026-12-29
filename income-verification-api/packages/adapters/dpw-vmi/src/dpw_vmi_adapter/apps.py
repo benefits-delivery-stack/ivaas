@@ -63,6 +63,7 @@ class DpwVmiAdapterConfig(AppConfig):
                 f"configuration in PROGRAMS; found {len(programs)}."
             )
         self.program: DpwVmiProgram = programs[0]
+        self._configure_invitations(configuration, programs)
         self.s3_inbox_bucket = configuration.get("s3_inbox_bucket", "")
         self.s3_endpoint_url = configuration.get("s3_endpoint_url", "")
         if self.program.managed_vmi_file_delivery_enabled and (
@@ -74,3 +75,13 @@ class DpwVmiAdapterConfig(AppConfig):
             )
         if not isinstance(self.s3_endpoint_url, str):
             raise ImproperlyConfigured("DPW VMI S3 endpoint URL must be a string.")
+
+    def _configure_invitations(
+        self, configuration: Mapping[str, object], programs: tuple[DpwVmiProgram, ...]
+    ) -> None:
+        """Validate the adapter-wide timeout if any program enables invitations."""
+        if any(program.invitations_enabled for program in programs):
+            invitation_timeout = configuration.get("invitation_timeout_seconds", 10)
+            if not isinstance(invitation_timeout, int) or invitation_timeout <= 0:
+                raise ImproperlyConfigured("DPW VMI invitation timeout must be positive.")
+            self.invitation_timeout_seconds = invitation_timeout
