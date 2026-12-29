@@ -364,4 +364,5 @@ def test_token_response_without_usable_access_token_is_invalid(
         for record in caplog.records
         if getattr(record, "event.name", None) == "equifax.oauth.token_fetch_failed"
     ]
-    assert {getattr(record, "http.response.status_code") for record in failures} == {200}
+    assert {getattr(record, "ivaas.source.http.status_code") for record in failures} == {200}
+    assert all(not hasattr(record, "http.response.status_code") for record in failures)

@@ -78,7 +78,7 @@ class EquifaxOAuth:
                 "Equifax token endpoint returned an error status",
                 extra={
                     "event.name": "equifax.oauth.token_fetch_failed",
-                    "http.response.status_code": status,
+                    "ivaas.source.http.status_code": status,
                 },
             )
             raise error
@@ -90,7 +90,7 @@ class EquifaxOAuth:
                 "Equifax token response had no usable access token",
                 extra={
                     "event.name": "equifax.oauth.token_fetch_failed",
-                    "http.response.status_code": status,
+                    "ivaas.source.http.status_code": status,
                 },
             )
             raise SourceResponseInvalid(

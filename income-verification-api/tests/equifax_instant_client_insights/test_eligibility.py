@@ -463,7 +463,8 @@ def test_records_beside_no_match_code_are_invalid_unless_sandbox_success(
         for record in caplog.records
         if getattr(record, "event.name", None) == "equifax.eligibility.request_failed"
     ]
-    assert {getattr(record, "http.response.status_code") for record in failures} == {status}
+    assert {getattr(record, "ivaas.source.http.status_code") for record in failures} == {status}
+    assert all(not hasattr(record, "http.response.status_code") for record in failures)
     assert "Example Employer" not in caplog.text
 
 

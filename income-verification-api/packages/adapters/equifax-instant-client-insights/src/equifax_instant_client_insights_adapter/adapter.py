@@ -62,7 +62,7 @@ class EquifaxAdapter(IncomeSourceAdapter["EligibilityRequest", VerificationConte
                 error,
                 extra={
                     "event.name": "equifax.eligibility.request_failed",
-                    "http.response.status_code": status,
+                    "ivaas.source.http.status_code": status,
                     "exception.type": type(error).__name__,
                 },
             )
