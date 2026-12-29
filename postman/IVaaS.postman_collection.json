@@ -694,7 +694,7 @@
               "pm.test('returns an IVaaS verification result', () => {",
               "  pm.response.to.have.status(200);",
               "  const result = pm.response.json();",
-              "  pm.expect(result.sourceId).to.equal('equifax-instant-client-insights');",
+              "  pm.expect(result.sourceId).to.equal('equifax-instant-client-insights-v3');",
               "  pm.expect(result.status).to.be.oneOf(['OK', 'NO_DATA']);",
               "});",
               "pm.test('echoes the correlation ID', () => {",

@@ -152,7 +152,7 @@ def test_forwards_supported_identity_and_selected_product(
     assert response.headers["Correlation-Id"] == _CORRELATION_ID
     result = response.json()
     assert result["status"] == "OK"
-    assert result["sourceId"] == "equifax-instant-client-insights"
+    assert result["sourceId"] == "equifax-instant-client-insights-v3"
     assert result["verificationId"]
     assert result["retrievedAt"]
     assert result["rawIncome"] == _SUCCESS

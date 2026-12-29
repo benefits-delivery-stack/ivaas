@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 class EquifaxAdapter(IncomeSourceAdapter["EligibilityRequest", VerificationContext]):
     """Build the vendor request and return one selected SSV result."""
 
-    source_id = "equifax-instant-client-insights"
+    source_id = "equifax-instant-client-insights-v3"
 
     def __init__(
         self, client: EquifaxClient, *, organization_id: str, programs: list[str], environment: str
