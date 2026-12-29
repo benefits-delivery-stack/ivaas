@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/benefits-delivery-stack/ivaas/compare/ivaas-v1.0.0...ivaas-v1.1.0) (2026-12-29)
+
+
+### Features
+
+* Add db-baseline utility ([#78](https://github.com/benefits-delivery-stack/ivaas/issues/78)) ([4fdf553](https://github.com/benefits-delivery-stack/ivaas/commit/4fdf55327688b2e4695d08cbf7ab219e76ac29c9))
+
 ## [1.0.0](https://github.com/benefits-delivery-stack/ivaas/compare/ivaas-v0.1.0...ivaas-v1.0.0) (2026-12-28)
 
 
