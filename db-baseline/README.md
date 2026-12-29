@@ -70,13 +70,13 @@ make db-reset
 To run the db-baseline container job separately, run:
 
 ```sh
-make run-db-baseline
+make db-baseline
 ```
 
 To run the db-baseline container in dry-run mode, run:
 
 ```sh
-make run-db-baseline-check
+make db-baseline-check
 ```
 
 ## Testing
