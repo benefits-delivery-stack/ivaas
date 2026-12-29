@@ -410,6 +410,13 @@ def test_sslrootcert_required_for_verifying_modes(
     assert "DB_SSLROOTCERT/--sslrootcert" in capsys.readouterr().err
 
 
+def test_sslrootcert_system_rejects_verify_ca(config_env: Env, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        parse_args(config_env.argv("--sslmode", "verify-ca", "--sslrootcert", "system"))
+    assert exc.value.code == 2
+    assert "sslrootcert=system requires sslmode=verify-full" in capsys.readouterr().err
+
+
 def test_sslrootcert_system_is_not_a_file_path(config_env: Env) -> None:
     cfg = parse_args(config_env.argv("--sslmode", "verify-full", "--sslrootcert", "system"))
     assert cfg.sslrootcert == "system"

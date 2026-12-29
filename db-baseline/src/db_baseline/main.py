@@ -264,6 +264,8 @@ def parse_args(argv: list[str] | None = None) -> Config:
     # "system" is libpq's keyword for the OS trust store (e.g. RDS Proxy's ACM
     # certificates), not a file path.
     sslrootcert = a.sslrootcert if a.sslmode in _VERIFYING_SSLMODES else None
+    if sslrootcert == "system" and a.sslmode != "verify-full":
+        p.error("sslrootcert=system requires sslmode=verify-full")
     if sslrootcert and sslrootcert != "system" and not os.path.isfile(sslrootcert):
         raise SystemExit(f"DB_SSLROOTCERT/--sslrootcert file {sslrootcert!r} not found")
 
