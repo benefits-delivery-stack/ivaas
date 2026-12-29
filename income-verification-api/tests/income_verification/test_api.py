@@ -92,6 +92,7 @@ def captured_income_verification_logs() -> Iterator[StringIO]:
         logging.getLogger("example_adapter.api"),
         logging.getLogger("income_verification"),
         logging.getLogger("ivaas_core.api.errors"),
+        logging.getLogger("ivaas_core.api.request_context"),
     ]
     original_state = [(logger.handlers, logger.level, logger.propagate) for logger in loggers]
     for logger in loggers:
@@ -107,11 +108,28 @@ def captured_income_verification_logs() -> Iterator[StringIO]:
             logger.propagate = propagate
 
 
+def _rejection_log(stream: StringIO) -> dict[str, Any]:
+    records = [json.loads(line) for line in stream.getvalue().splitlines()]
+    return next(r for r in records if r.get("event.name") == "income_verification.request.rejected")
+
+
 def test_health_endpoint(client: Client) -> None:
     response = client.get(f"{API_ROOT}/health")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_unmatched_request_logs_status_without_raw_path(
+    client: Client, captured_income_verification_logs: StringIO
+) -> None:
+    response = client.get("/unmatched/sensitive-value")
+
+    assert response.status_code == 404
+    record = json.loads(captured_income_verification_logs.getvalue())
+    assert record["message"] == "Request completed"
+    assert record["http.response.status_code"] == 404
+    assert "url.path" not in record
 
 
 def test_accepts_verification_request(client: Client) -> None:
@@ -170,7 +188,12 @@ def test_source_failure_uses_the_http_error_contract(
     response = post_verification(client, valid_request())
 
     assert_error_response(response, code, echoes_correlation_id=True)
-    assert sentinel not in captured_income_verification_logs.getvalue()
+    emitted = captured_income_verification_logs.getvalue()
+    records = [json.loads(line) for line in emitted.splitlines()]
+    completed = next(r for r in records if r["message"] == "Request completed")
+    assert completed["http.response.status_code"] == response.status_code
+    assert "event.name" not in completed
+    assert sentinel not in emitted
 
 
 def test_rejects_malformed_full_ssn(client: Client) -> None:
@@ -220,7 +243,7 @@ def test_rejects_malformed_correlation_id_without_echoing_or_retaining_it(
     )
 
     assert_error_response(response, ErrorCode.INVALID_CORRELATION_ID, echoes_correlation_id=False)
-    record = json.loads(captured_income_verification_logs.getvalue())
+    record = _rejection_log(captured_income_verification_logs)
     assert record["error.code"] == ErrorCode.INVALID_CORRELATION_ID
     assert "ivaas.correlation.id" not in record
     assert malformed_correlation_id not in captured_income_verification_logs.getvalue()
@@ -250,7 +273,7 @@ def test_logs_validation_count_without_rejected_value(
     response = post_verification(client, payload)
 
     assert response.status_code == 400
-    record = json.loads(captured_income_verification_logs.getvalue())
+    record = _rejection_log(captured_income_verification_logs)
     assert record["event.name"] == "income_verification.request.rejected"
     assert record["error.type"] == "validation_error"
     assert record["error.code"] == ErrorCode.INVALID_SSN_FORMAT
@@ -269,7 +292,8 @@ def test_stdout_is_structured_and_request_context_does_not_leak(
     payload = valid_request()
     payload["ssn"] = "000000001"
 
-    response = post_verification(client, payload)
+    with patch("ivaas_core.api.request_context.monotonic_ns", side_effect=[0, 5_106_000_000]):
+        response = post_verification(client, payload)
     logging.getLogger("income_verification.test").info(
         "outside request context",
         extra={
@@ -285,8 +309,10 @@ def test_stdout_is_structured_and_request_context_does_not_leak(
     records = [
         json.loads(line) for line in captured_income_verification_logs.getvalue().splitlines()
     ]
-    assert len(records) == 2
-    accepted, outside_request = records
+    events = {record.get("event.name"): record for record in records}
+    accepted = events["income_verification.request.accepted"]
+    completed = next(r for r in records if r["message"] == "Request completed")
+    outside_request = events["outside_request.test"]
     assert accepted["level"] == "INFO"
     assert accepted["logger"] == "example_adapter.api"
     assert accepted["message"] == "income verification request accepted"
@@ -297,6 +323,16 @@ def test_stdout_is_structured_and_request_context_does_not_leak(
     assert "ivaas.application.id" not in accepted
     assert accepted["ivaas.verification.id"] == response.json()["verificationId"]
     assert accepted["timestamp"].endswith("Z")
+
+    assert "event.name" not in completed
+    assert completed["http.response.status_code"] == response.status_code
+    assert completed["ivaas.request.duration_ms"] == 5106
+    assert completed["http.request.method"] == "POST"
+    assert completed["url.path"] == INCOME_VERIFICATION_PATH
+    assert completed["ivaas.correlation.id"] == CORRELATION_ID
+    assert completed["auth.client.id"] == TEST_CLIENT_ID
+    assert completed["ivaas.program.id"] == TEST_PROGRAM_ID
+    assert completed["ivaas.verification.id"] == response.json()["verificationId"]
 
     assert outside_request["message"] == "outside request context"
     assert outside_request["event.name"] == "outside_request.test"
@@ -348,46 +384,34 @@ def test_downstream_logs_inherit_verification_context(client: Client) -> None:
         assert record["ivaas.verification.id"] == response.json()["verificationId"]
 
 
-def test_webhook_request_id_context_is_request_scoped() -> None:
-    stream = StringIO()
-    handler = logging.StreamHandler(stream)
-    handler.addFilter(RequestContextFilter())
-    handler.setFormatter(JsonLogFormatter())
-    logger = logging.getLogger("webhook_context_test")
-    original_handlers = logger.handlers
-    original_level = logger.level
-    original_propagate = logger.propagate
-    logger.handlers = [handler]
-    logger.setLevel(logging.INFO)
-    logger.propagate = False
+def test_webhook_request_id_context_is_request_scoped(
+    captured_income_verification_logs: StringIO,
+) -> None:
+    logger = logging.getLogger("income_verification.test")
 
     def get_response(request: HttpRequest) -> HttpResponse:
         set_webhook_request_id("test-webhook-request")
         logger.info("inside request")
         return HttpResponse()
 
-    try:
-        RequestContextMiddleware(get_response)(RequestFactory().get("/webhook"))
-        logger.info("outside request")
-    finally:
-        logger.handlers = original_handlers
-        logger.setLevel(original_level)
-        logger.propagate = original_propagate
+    RequestContextMiddleware(get_response)(RequestFactory().get("/webhook"))
+    logger.info("outside request")
 
-    records = [json.loads(line) for line in stream.getvalue().splitlines()]
-    assert records[0]["webhook_request_id"] == "test-webhook-request"
-    assert "webhook_request_id" not in records[1]
+    emitted = captured_income_verification_logs.getvalue()
+    records = [json.loads(line) for line in emitted.splitlines()]
+    messages = {record["message"]: record for record in records}
+    assert messages["inside request"]["webhook_request_id"] == "test-webhook-request"
+    completed = messages["Request completed"]
+    assert completed["webhook_request_id"] == "test-webhook-request"
+    assert completed["http.response.status_code"] == 200
+    assert "ivaas.verification.id" not in completed
+    assert "event.name" not in completed
+    assert "webhook_request_id" not in messages["outside request"]
 
 
-def test_async_request_context_is_isolated_between_concurrent_requests() -> None:
-    stream = StringIO()
-    handler = logging.StreamHandler(stream)
-    handler.addFilter(RequestContextFilter())
-    handler.setFormatter(JsonLogFormatter())
-    api_logger = logging.getLogger("income_verification")
-    original_handlers = api_logger.handlers
-    api_logger.handlers = [handler]
-
+def test_async_request_context_is_isolated_between_concurrent_requests(
+    captured_income_verification_logs: StringIO,
+) -> None:
     context_by_path = {
         "/one": ("client-one", "program-one", "application-one", "verification-one"),
         "/two": ("client-two", "program-two", "application-two", "verification-two"),
@@ -426,14 +450,23 @@ def test_async_request_context_is_isolated_between_concurrent_requests() -> None
             *(cast(Awaitable[HttpResponse], middleware(request)) for request in requests)
         )
 
-    try:
-        asyncio.run(run_requests())
-        logging.getLogger("income_verification.concurrent").info("after concurrent requests")
-    finally:
-        api_logger.handlers = original_handlers
+    asyncio.run(run_requests())
+    logging.getLogger("income_verification.concurrent").info("after concurrent requests")
 
-    records = [json.loads(line) for line in stream.getvalue().splitlines()]
-    request_records = {record["ivaas.application.id"]: record for record in records[:2]}
+    records = [
+        json.loads(line) for line in captured_income_verification_logs.getvalue().splitlines()
+    ]
+    completed = [record for record in records if record["message"] == "Request completed"]
+    assert {record["ivaas.verification.id"] for record in completed} == {
+        "verification-one",
+        "verification-two",
+    }
+    assert all(record["http.response.status_code"] == 200 for record in completed)
+    request_records = {
+        record["ivaas.application.id"]: record
+        for record in records
+        if record["message"] == "concurrent request"
+    }
     assert request_records["application-one"]["ivaas.correlation.id"].endswith(":one")
     assert request_records["application-one"]["auth.client.id"] == "client-one"
     assert request_records["application-one"]["ivaas.program.id"] == "program-one"
@@ -442,11 +475,12 @@ def test_async_request_context_is_isolated_between_concurrent_requests() -> None
     assert request_records["application-two"]["auth.client.id"] == "client-two"
     assert request_records["application-two"]["ivaas.program.id"] == "program-two"
     assert request_records["application-two"]["ivaas.verification.id"] == "verification-two"
-    assert "ivaas.correlation.id" not in records[2]
-    assert "auth.client.id" not in records[2]
-    assert "ivaas.program.id" not in records[2]
-    assert "ivaas.application.id" not in records[2]
-    assert "ivaas.verification.id" not in records[2]
+    outside_request = next(r for r in records if r["message"] == "after concurrent requests")
+    assert "ivaas.correlation.id" not in outside_request
+    assert "auth.client.id" not in outside_request
+    assert "ivaas.program.id" not in outside_request
+    assert "ivaas.application.id" not in outside_request
+    assert "ivaas.verification.id" not in outside_request
 
 
 def test_rejects_reversed_lookback_period(client: Client) -> None:
@@ -484,7 +518,7 @@ def test_rejected_request_logs_exclude_user_values(
 
     assert response.status_code == 400
     emitted = captured_income_verification_logs.getvalue()
-    record = json.loads(emitted)
+    record = _rejection_log(captured_income_verification_logs)
     assert record["event.name"] == "income_verification.request.rejected"
     assert record["error.type"] == "validation_error"
     assert record["http.request.method"] == "POST"
@@ -515,7 +549,7 @@ def test_multiple_validation_failures_use_fallback_without_logging_values(
 
     assert_error_response(response, ErrorCode.INVALID_REQUEST, echoes_correlation_id=True)
     emitted = captured_income_verification_logs.getvalue()
-    record = json.loads(emitted)
+    record = _rejection_log(captured_income_verification_logs)
     assert record["error.code"] == ErrorCode.INVALID_REQUEST
     assert record["validation.error.count"] == 2
     assert all(sentinel not in emitted for sentinel in sentinels)
