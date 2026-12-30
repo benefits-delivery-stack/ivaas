@@ -1,8 +1,10 @@
-"""Durably accept DPW VMI document deliveries."""
+"""Accept and requeue DPW VMI document deliveries."""
 
 from enum import StrEnum
 
-from dpw_vmi_adapter.models import DpwVmiDocumentDelivery
+from django.utils import timezone
+
+from dpw_vmi_adapter.models import DeliveryStatus, DpwVmiDocumentDelivery
 
 
 class DeliveryAcceptance(StrEnum):
@@ -37,3 +39,19 @@ def accept_document_delivery(
     if delivery.source_object_key != source_object_key:
         return delivery, DeliveryAcceptance.CONFLICT
     return delivery, DeliveryAcceptance.DUPLICATE
+
+
+def requeue_failed_file(delivery_id: int) -> bool:
+    """Make a terminal file failure due again with a fresh retry budget."""
+    updated = DpwVmiDocumentDelivery.objects.filter(
+        pk=delivery_id, status=DeliveryStatus.FAILED_FILE
+    ).update(
+        status=DeliveryStatus.PENDING_FILE,
+        file_attempts=0,
+        claim_token=None,
+        next_attempt_at=None,
+        last_error_category="",
+        last_error_status="",
+        updated_at=timezone.now(),
+    )
+    return updated == 1
