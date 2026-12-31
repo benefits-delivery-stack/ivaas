@@ -2,7 +2,7 @@
 .github
 
 .venv
-.envs
+**/.envs
 
 **/__pycache__
 **/*.py[cod]

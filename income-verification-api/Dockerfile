@@ -66,6 +66,7 @@ COPY --from=builder \
 
 COPY --chown=django:django income_verification /api/income_verification
 COPY --chown=django:django config /api/config
+COPY --chown=django:django deployment /api/deployment
 COPY --chown=django:django manage.py /api/manage.py
 
 USER django
