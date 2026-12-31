@@ -2,12 +2,15 @@ API_DIR := income-verification-api
 DOCKER_API_NAME := income-verification-api
 DOCKER_BASE_STAGE_TAG := ivaas-$(DOCKER_API_NAME):base
 E2E_IMAGE ?= ivaas-e2e-test-client:local
-ADAPTERS_ENV ?= .envs/.local/.adapters# Relative to $(API_DIR)/deployment. CI overrides this with .envs/.ci/.adapters
+
+# Both paths are relative to $(API_DIR)/deployment/.
+ADAPTERS_ENV ?= .envs/.local/.adapters# IVaaS CI sets ADAPTERS_ENV to .envs/.ci/.adapters.
+SECRETS_ENV := .envs/.local/.secrets
 ENV := \
 	--env-file .envs/.local/.django \
 	--env-file .envs/.local/.postgres \
 	--env-file deployment/$(ADAPTERS_ENV) \
-	$(if $(wildcard $(API_DIR)/.envs/.local/.secrets),--env-file .envs/.local/.secrets)
+	$(if $(wildcard $(API_DIR)/deployment/$(SECRETS_ENV)),--env-file deployment/$(SECRETS_ENV))
 
 COMPOSE := docker compose
 UV := cd $(API_DIR) && uv

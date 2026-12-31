@@ -56,7 +56,7 @@ services:
       - ./income-verification-api/.envs/.local/.django
       - ./income-verification-api/.envs/.local/.postgres
       - ./income-verification-api/deployment/${ADAPTERS_ENV:-.envs/.local/.adapters}
-      - path: ./income-verification-api/.envs/.local/.secrets
+      - path: ./income-verification-api/deployment/.envs/.local/.secrets
         required: false
       # Load the container addresses last, so they always override
       # the host addresses in the adapter and secrets files above.
