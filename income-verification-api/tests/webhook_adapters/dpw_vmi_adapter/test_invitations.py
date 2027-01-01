@@ -46,9 +46,7 @@ def test_invitation_opener_refuses_redirects(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_sends_bearer_key_and_returns_dpw_json_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
     body = b'{"custom_attributes":{"application_id":"case-1"}}'
-    dpw_body = (
-        b'{"url":"https://dpw.example/link-token","expiration_date":"2026-12-14","language":"en"}'
-    )
+    dpw_body = b'{"tokenized_url":"https://dpw.example/link-token","expiration_date":"2026-12-14","language":"en"}'
     response = MagicMock(status=201)
     response.read.return_value = dpw_body
     opener = MagicMock()
@@ -153,7 +151,7 @@ def test_incomplete_success_response_is_rejected(monkeypatch: pytest.MonkeyPatch
 def test_non_json_constant_in_success_response_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     response = MagicMock(status=201)
     response.read.return_value = (
-        b'{"url":"https://dpw.example/link","expiration_date":"2026-12-14",'
+        b'{"tokenized_url":"https://dpw.example/link","expiration_date":"2026-12-14",'
         b'"language":"en","extra":NaN}'
     )
     opener = MagicMock()

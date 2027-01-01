@@ -27,11 +27,11 @@ def configured_worker(monkeypatch: pytest.MonkeyPatch) -> DpwVmiAdapterConfig:
     assert isinstance(configuration, DpwVmiAdapterConfig)
     monkeypatch.setattr(configuration, "s3_inbox_bucket", "source-bucket")
     monkeypatch.setattr(configuration, "s3_endpoint_url", "http://localhost:4566")
-    monkeypatch.setattr(
-        configuration,
-        "program",
+    monkeypatch.setitem(
+        configuration.programs_by_id,
+        "test-program",
         replace(
-            configuration.program,
+            next(iter(configuration.programs_by_id.values())),
             program_id="test-program",
             s3_destination_bucket="destination-bucket",
             s3_destination_region="us-east-1",
@@ -134,8 +134,29 @@ def test_file_then_webhook_success(
         if record.__dict__.get(LogField.EVENT_NAME.value)
         == "dpw_vmi.document_delivery.stage_succeeded"
     ]
-    assert [entry[LogField.DELIVERY_STAGE.value] for entry in successes] == ["file", "webhook"]
+    assert [entry[LogField.DELIVERY_STAGE.value] for entry in successes] == [
+        "file",
+        "webhook",
+    ]
     assert all(entry[LogField.DELIVERY_ATTEMPT.value] == 1 for entry in successes)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_worker_selects_delivery_program(
+    configured_worker: DpwVmiAdapterConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    second = replace(
+        configured_worker.programs_by_id["test-program"],
+        program_id="second-program",
+        s3_destination_bucket="second-bucket",
+    )
+    monkeypatch.setitem(configured_worker.programs_by_id, "second-program", second)
+    delivery(program_id="second-program")
+    copy = Mock()
+    monkeypatch.setattr("dpw_vmi_adapter.worker.copy_document", copy)
+
+    assert process_due_deliveries(batch_size=1) == 1
+    assert copy.call_args.kwargs["destination"] is second
 
 
 @pytest.mark.django_db(transaction=True)
@@ -276,10 +297,22 @@ def test_redirect_is_terminal_and_network_failure_retries(
 @pytest.mark.parametrize(
     ("response", "expected_status"),
     [
-        (ProgramResponse(429, b"", None, "response_read_failed"), DeliveryStatus.PENDING_WEBHOOK),
-        (ProgramResponse(202, b"", None, "response_read_failed"), DeliveryStatus.DELIVERED),
-        (ProgramResponse(200, b"", None, "response_too_large"), DeliveryStatus.DELIVERED),
-        (ProgramResponse(503, b"", None, "response_too_large"), DeliveryStatus.PENDING_WEBHOOK),
+        (
+            ProgramResponse(429, b"", None, "response_read_failed"),
+            DeliveryStatus.PENDING_WEBHOOK,
+        ),
+        (
+            ProgramResponse(202, b"", None, "response_read_failed"),
+            DeliveryStatus.DELIVERED,
+        ),
+        (
+            ProgramResponse(200, b"", None, "response_too_large"),
+            DeliveryStatus.DELIVERED,
+        ),
+        (
+            ProgramResponse(503, b"", None, "response_too_large"),
+            DeliveryStatus.PENDING_WEBHOOK,
+        ),
     ],
 )
 def test_program_status_is_preserved_after_response_handling_error(

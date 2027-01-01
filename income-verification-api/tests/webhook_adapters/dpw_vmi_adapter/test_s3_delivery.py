@@ -22,6 +22,7 @@ PROGRAM = DpwVmiProgram(
     program_id="test-program",
     webhook_url="https://program.example/webhook",
     webhook_signing_key="test-key",
+    webhook_api_key="inbound-test-key",
     managed_vmi_file_delivery_enabled=True,
     s3_destination_bucket="destination-bucket",
     s3_destination_region="us-east-1",
@@ -133,8 +134,11 @@ def test_fakecloud_worker_copies_exact_archive(
     monkeypatch.setattr(configuration, "s3_endpoint_url", endpoint)
     monkeypatch.setattr(
         configuration,
-        "program",
-        replace(PROGRAM, s3_destination_bucket=destination_bucket),
+        "programs_by_id",
+        {
+            **configuration.programs_by_id,
+            PROGRAM.program_id: replace(PROGRAM, s3_destination_bucket=destination_bucket),
+        },
     )
     sender = Mock(return_value=ProgramResponse(204, b"", None))
     monkeypatch.setattr("dpw_vmi_adapter.worker.forward_webhook", sender)

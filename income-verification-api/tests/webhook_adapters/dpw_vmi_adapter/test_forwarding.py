@@ -26,6 +26,7 @@ PROGRAM = DpwVmiProgram(
     program_id="test-program",
     webhook_url="https://program.example/webhook",
     webhook_signing_key="test-webhook-signing-key",
+    webhook_api_key="inbound-test-key",
     managed_vmi_file_delivery_enabled=False,
 )
 VMI_TIMESTAMP = "1700000000"

@@ -9,7 +9,11 @@ from urllib.request import Request, build_opener
 
 from dpw_vmi_adapter.programs import DpwVmiProgram
 from dpw_vmi_adapter.signing import sign
-from dpw_vmi_adapter.transport import NoRedirect
+from dpw_vmi_adapter.transport import (
+    VMI_CONFIRMATION_CODE_HEADER,
+    VMI_TIMESTAMP_HEADER,
+    NoRedirect,
+)
 
 logger = logging.getLogger(__name__)
 _MAX_RESPONSE_BYTES = 64 * 1024
@@ -55,10 +59,10 @@ def forward_webhook(
             key=program.webhook_signing_key,
             timestamp=timestamp,
         ),
-        "X-VMI-Timestamp": vmi_timestamp,
+        VMI_TIMESTAMP_HEADER: vmi_timestamp,
     }
     if confirmation_code is not None:
-        headers["X-VMI-Confirmation-Code"] = confirmation_code
+        headers[VMI_CONFIRMATION_CODE_HEADER] = confirmation_code
 
     # Safe for S310: startup validation permits HTTPS, or HTTP only with DEBUG enabled,
     # and redirects are refused.

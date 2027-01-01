@@ -28,7 +28,7 @@
       "key": "dpwVmiWebhookKey",
       "value": "",
       "type": "string",
-      "description": "Set in the selected Postman environment to match the running API's DPW_VMI_WEBHOOK_API_KEY. Do not save the key in the collection."
+      "description": "Set in the selected Postman environment to match the program's inbound webhook_api_key (COBEES_VMI_WEBHOOK_API_KEY for CoBEES). Do not save the key in the collection."
     },
     {
       "key": "correlationId",
@@ -393,7 +393,7 @@
     },
     {
       "name": "DPW VMI webhook",
-      "description": "One-time setup: select a Postman environment and add dpwVmiWebhookKey as a Secure variable. Set its local value to DPW_VMI_WEBHOOK_API_KEY for the selected environment.",
+      "description": "One-time setup: select a Postman environment and add dpwVmiWebhookKey as a Secure variable. Set its local value to the program's inbound webhook_api_key for the selected environment. These samples exercise legacy webhook-only routing.",
       "item": [
         {
           "name": "Acknowledge ReportSubmission webhook",
@@ -618,7 +618,7 @@
     },
     {
       "name": "DPW VMI invitations",
-      "description": "Optional sandbox smoke test. Enable COBEES_VMI_INVITATIONS_ENABLED in IVaaS, configure its DPW invitation URL and API key, and use an OAuth client mapped to the enabled program. Set runDpwVmiInvitation to true in the selected Postman environment to send the request. A successful request creates a DPW invitation link.",
+      "description": "Optional sandbox smoke test. Clear DPW_VMI_LEGACY_WEBHOOK_PROGRAM_ID, enable COBEES_VMI_INVITATIONS_ENABLED, configure its DPW invitation URL and API key, and use an OAuth client mapped to CoBEES. Set runDpwVmiInvitation to true in the selected Postman environment to send the request.",
       "item": [
         {
           "name": "Create invitation (sandbox only)",
@@ -640,7 +640,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["dpw-vmi", "v1", "invitations"]
             },
-            "description": "Uses client-credentials OAuth and forwards custom_attributes to DPW. Replace the empty object with attributes approved for the sandbox before enabling this request. The DPW API key stays in IVaaS configuration."
+            "description": "Uses client-credentials OAuth. IVaaS adds program_id, correlation_id, and verification_id to the supplied custom_attributes. Replace the empty object with program attributes for the sandbox. The DPW API key stays in IVaaS configuration."
           },
           "event": [
             {
@@ -651,7 +651,7 @@
                   "pm.test('returns 201', () => pm.response.to.have.status(201));",
                   "pm.test('returns DPW invitation fields', () => {",
                   "  const body = pm.response.json();",
-                  "  for (const field of ['url', 'expiration_date', 'language']) {",
+                  "  for (const field of ['tokenized_url', 'expiration_date', 'language', 'verification_id']) {",
                   "    pm.expect(body[field], field).to.be.a('string').and.not.empty;",
                   "  }",
                   "});"

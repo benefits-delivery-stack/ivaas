@@ -16,6 +16,7 @@ class DpwVmiProgram:
         program_id: Stable IVaaS program identifier.
         webhook_url: Configured destination for forwarded VMI webhooks.
         webhook_signing_key: Secret used to sign forwarded webhook bodies.
+        webhook_api_key: DPW signing key for inbound webhooks.
         invitations_enabled: Whether this program may create DPW VMI invitations.
         invitation_base_url: DPW API base URL for this program.
         invitation_api_key: IVaaS-held DPW API key for this program.
@@ -29,6 +30,7 @@ class DpwVmiProgram:
     webhook_url: str
     webhook_signing_key: str
     managed_vmi_file_delivery_enabled: bool
+    webhook_api_key: str = field(repr=False)
     invitations_enabled: bool = False
     invitation_base_url: str = ""
     invitation_api_key: str = field(default="", repr=False)
@@ -55,6 +57,9 @@ def configured_programs() -> tuple[DpwVmiProgram, ...]:
                 webhook_signing_key=_validated_webhook_signing_key(
                     program_id, configuration.get("webhook_signing_key")
                 ),
+                webhook_api_key=_validated_webhook_api_key(
+                    program_id, configuration.get("webhook_api_key")
+                ),
                 managed_vmi_file_delivery_enabled=_validated_managed_delivery_enabled(
                     program_id, configuration.get("managed_vmi_file_delivery_enabled")
                 ),
@@ -65,7 +70,9 @@ def configured_programs() -> tuple[DpwVmiProgram, ...]:
                     enabled=invitations_enabled,
                 ),
                 invitation_api_key=_validated_invitation_api_key(
-                    program_id, configuration.get("invitation_api_key"), enabled=invitations_enabled
+                    program_id,
+                    configuration.get("invitation_api_key"),
+                    enabled=invitations_enabled,
                 ),
                 s3_destination_bucket=_managed_setting(
                     program_id, configuration, "s3_destination_bucket"
@@ -98,6 +105,14 @@ def _validated_webhook_signing_key(program_id: str, value: object) -> str:
     return value
 
 
+def _validated_webhook_api_key(program_id: str, value: object) -> str:
+    if not isinstance(value, str) or not value:
+        raise ImproperlyConfigured(
+            f"PROGRAMS[{program_id!r}]['dpw_vmi']['webhook_api_key'] must be a non-empty string."
+        )
+    return value
+
+
 def _validated_managed_delivery_enabled(program_id: str, value: object) -> bool:
     if not isinstance(value, bool):
         raise ImproperlyConfigured(
@@ -122,23 +137,16 @@ def _validated_invitation_base_url(program_id: str, value: object, *, enabled: b
         raise ImproperlyConfigured(
             f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_base_url'] must be configured."
         )
-    try:
-        parsed = urlsplit(value)
-        _ = parsed.port
-    except ValueError:
+    if not _is_url(value):
         raise ImproperlyConfigured(
-            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_base_url'] must be an HTTPS URL."
-        ) from None
-    if (
-        parsed.scheme != "https"
-        or not parsed.hostname
-        or parsed.username
-        or parsed.password
-        or parsed.query
-        or parsed.fragment
-    ):
+            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_base_url'] must be an HTTPS URL "
+            "or HTTP URL in debug mode."
+        )
+    parsed = urlsplit(value)
+    if parsed.query or parsed.fragment:
         raise ImproperlyConfigured(
-            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_base_url'] must be an HTTPS URL."
+            f"PROGRAMS[{program_id!r}]['dpw_vmi']['invitation_base_url'] "
+            "must not include a query or fragment."
         )
     return value
 

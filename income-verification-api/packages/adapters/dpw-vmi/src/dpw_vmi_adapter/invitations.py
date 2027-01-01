@@ -73,7 +73,7 @@ def create_invitation(body: bytes, *, base_url: str, api_key: str, timeout_secon
         raise InvitationError(502, "invalid_response") from None
     if not isinstance(decoded_body, dict) or not all(
         isinstance(decoded_body.get(field), str) and decoded_body[field]
-        for field in ("url", "expiration_date", "language")
+        for field in ("tokenized_url", "expiration_date", "language")
     ):
         raise InvitationError(502, "invalid_response")
     return response_body
